@@ -6,6 +6,10 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 using UIAMovie.API.Services;
 using UIAMovie.Controllers;
@@ -177,7 +181,7 @@ builder.Services.AddScoped<IHomeSectionRepository, HomeSectionRepository>();
 builder.Services.AddScoped<IHomeSectionService, HomeSectionService>();
 builder.Services.AddScoped<IAutoRule, TrendingRule>();
 builder.Services.AddScoped<IAutoRule, LatestRule>();
-builder.Services.AddScoped<IAutoRule, TopRatedRule>();  
+builder.Services.AddScoped<IAutoRule, TopRatedRule>();
 builder.Services.AddScoped<IAutoRule, GenreRule>();
 builder.Services.AddScoped<IAutoRule, UpcomingRule>();
 builder.Services.AddScoped<IAutoRule, YearRule>();
@@ -276,6 +280,11 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = async (ctx, ct) =>
     {
+        // Đếm 429 theo policy (tag whitelist theo tên policy đã khai báo → không bùng nổ series)
+        var policy = ctx.HttpContext.GetEndpoint()?.Metadata
+            .GetMetadata<EnableRateLimitingAttribute>()?.PolicyName ?? "unknown";
+        AppMetrics.RateLimited.Add(1, new KeyValuePair<string, object?>("policy", policy));
+
         if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
             ctx.HttpContext.Response.Headers.RetryAfter = ((int)retry.TotalSeconds).ToString();
         ctx.HttpContext.Response.ContentType = "application/json";
@@ -316,6 +325,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("banner-events", c => UserId(c) is { } uid
         ? RateLimitPartition.GetFixedWindowLimiter("u:" + uid, _ => Fixed(60))
         : RateLimitPartition.GetFixedWindowLimiter("ip:" + Ip(c), _ => Fixed(120)));
+
+    // Telemetry hiệu năng từ client (player QoE, Web Vitals, thời gian API). Gom lô bằng sendBeacon.
+    options.AddPolicy("telemetry", c => UserId(c) is { } uid
+        ? RateLimitPartition.GetFixedWindowLimiter("u:" + uid, _ => Fixed(30))
+        : RateLimitPartition.GetFixedWindowLimiter("ip:" + Ip(c), _ => Fixed(10)));
 });
 
 // Chạy sau reverse proxy (Render): chỉ tin X-Forwarded-* từ proxy trong mạng riêng,
@@ -342,6 +356,51 @@ builder.Services.AddControllers()
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+// Số liệu cho trang admin Telemetry (gom trong bộ nhớ, theo từng instance):
+//  - player: QoE + Web Vitals theo giờ (nếu đã có dòng AddSingleton<IPlayerTelemetryService> ở trên thì xoá một dòng)
+//  - hệ thống: CPU, RAM, độ trễ API, database theo phút
+builder.Services.AddSingleton<IPlayerTelemetryService, PlayerTelemetryService>();
+builder.Services.AddSingleton<SystemMetricsService>();
+builder.Services.AddSingleton<ISystemMetricsService>(sp => sp.GetRequiredService<SystemMetricsService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemMetricsService>());
+
+// ── OpenTelemetry ────────────────────────────────────────────────────────────
+// Chỉ bật exporter khi có OTEL_EXPORTER_OTLP_ENDPOINT. Thiếu biến này (vd. chạy local) mà vẫn gắn
+// exporter thì SDK cố gửi tới localhost:4317 và log lỗi liên tục.
+var otlpEnabled = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService(
+        "uiamovie-api",
+        serviceInstanceId: builder.Configuration["OTEL_SERVICE_INSTANCE_ID"]
+            ?? $"{Environment.MachineName}:{Environment.ProcessId}"))
+    .WithMetrics(m =>
+    {
+        m.AddAspNetCoreInstrumentation()
+         .AddHttpClientInstrumentation()
+         .AddRuntimeInstrumentation()
+         .AddProcessInstrumentation() // CPU, RAM, thread của process (package OpenTelemetry.Instrumentation.Process)
+         // "Npgsql": metric database (thời gian truy vấn, số kết nối đang dùng / rảnh, lỗi)
+         .AddMeter(PlayerMetrics.MeterName, AppMetrics.MeterName, "Npgsql")
+         // Bucket riêng để p95 của startup/stall có ý nghĩa
+         .AddView("player.startup", new ExplicitBucketHistogramConfiguration
+             { Boundaries = new double[] { 250, 500, 1000, 2000, 3000, 5000, 8000, 15000, 30000 } })
+         .AddView("player.stall_duration", new ExplicitBucketHistogramConfiguration
+             { Boundaries = new double[] { 200, 500, 1000, 2000, 5000, 10000 } })
+         .AddView("player.rebuffer_ratio", new ExplicitBucketHistogramConfiguration
+             { Boundaries = new double[] { 0.005, 0.01, 0.02, 0.05, 0.1, 0.25 } });
+        if (otlpEnabled) m.AddOtlpExporter();
+    })
+    .WithTracing(t =>
+    {
+        t.AddAspNetCoreInstrumentation(o =>
+             o.Filter = ctx => ctx.Request.Path != "/" && !ctx.Request.Path.StartsWithSegments("/api/telemetry"))
+         .AddHttpClientInstrumentation()
+         .AddNpgsql()
+         .AddRedisInstrumentation(); // lấy IConnectionMultiplexer singleton đã đăng ký ở trên
+        if (otlpEnabled) t.AddOtlpExporter();
+    });
 
 var app = builder.Build();
 

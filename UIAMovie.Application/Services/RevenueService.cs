@@ -25,7 +25,7 @@ public interface IRevenueService
 /// Quy ước: ngày/tháng trong thống kê tính theo giờ Việt Nam (GMT+7); DB lưu UTC.
 /// Ta đổi MỐC ngày VN sang UTC rồi để DB lọc, thay vì kéo toàn bộ dữ liệu lên RAM.
 /// </summary>
-internal static class VnTime
+public static class VnTime
 {
     private static readonly TimeSpan Offset = TimeSpan.FromHours(7); // VN không có DST
 
