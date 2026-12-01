@@ -178,3 +178,57 @@ Settings come from `appsettings.Development.json`, `dotnet user-secrets` or envi
 Known gaps (refresh-token reuse detection, distributed rate limiting, unified response envelope, protected video delivery, `home:sections` staleness, ad mid-roll bypass on the CDN, no CI/Docker) are listed in README.md under Roadmap. Do not "fix" them silently; mention them only if your change touches them.
 
 The frontend (React 19, Vite, TanStack Query) depends on: the `message` error shape, camelCase keys, the refresh-cookie flow and CORS headers, the layout/rule whitelists, `X-Guest-Id` / `X-Play-Session` headers, and the plan/eligibility payloads. Changing any of these needs a matching frontend change.
+
+## 13. Token & Context Efficiency
+
+### Core Principles
+- Minimize context usage without compromising correctness, security or test coverage.
+- Prefer targeted inspection over broad repository exploration.
+- Do not repeat information already available in the current context.
+- Keep analysis, tool output and final responses concise.
+- Do not perform unrelated work.
+
+### File Inspection
+- Read the target file and one similar sibling before editing, as required by Section 1.
+- Search for symbols and references before opening additional files.
+- Expand the inspection scope only when dependencies or behavior require it.
+- Do not recursively scan the repository for localized tasks.
+- Do not re-read unchanged files already inspected in the current task.
+- Never read secret files or environment values, including indirectly.
+
+### Implementation
+- Make the smallest complete change that solves the requested task.
+- Reuse existing services, repositories, DTOs, validators and patterns.
+- Do not introduce unnecessary abstractions, dependencies or documentation.
+- Do not refactor unrelated code.
+- Preserve existing API contracts unless explicitly requested to change them.
+
+### Commands & Tool Output
+- Prefer targeted search, build and test commands.
+- Do not repeat successful commands without a specific reason.
+- Avoid printing entire files, directory trees or large logs.
+- Filter command output to relevant errors and warnings.
+- Do not run expensive full-suite checks repeatedly during small edits.
+- Run final required verification before reporting completion.
+
+### Task Scope
+- Backend-only task: do not inspect frontend repositories.
+- Frontend-contract change: identify the affected contract and report the required frontend update.
+- Database task: inspect only relevant entities, configurations, DbSets and migrations.
+- Security or payment task: inspect all directly relevant validation and authorization paths; never skip required checks to save tokens.
+
+### Response Efficiency
+- Report only:
+    1. Changes and reasons.
+    2. Files modified.
+    3. Build/test results.
+    4. Migration, DI and configuration requirements.
+    5. Frontend contract impact.
+    6. Unverified items or remaining risks.
+- Do not repeat the task description or provide lengthy tutorials unless requested.
+
+### Context Management
+- For long tasks, summarize completed findings and remaining work.
+- Start a new conversation when switching to an unrelated module or task.
+- Carry forward only essential findings, decisions, affected files and pending actions.
+- Never assume that starting a new conversation reduces account-level usage limits.
