@@ -1080,6 +1080,8 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `Email:*` | SMTP settings |
 | `Cloudinary:*` | Cloudinary credentials |
 | `Tmdb:ApiKey` | TMDB v3 key |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OTLP collector endpoint. Required for centralized metrics/traces across multiple API instances; without it, the in-memory admin telemetry is instance-local |
+| `OTEL_SERVICE_INSTANCE_ID` | Optional stable instance identifier exported as `service.instance.id` and returned by `/api/telemetry/system` |
 | `Ads:Schedule:Mode` | `Fixed` (default) or `Random`. Admins can override it at runtime from the admin UI |
 | `Ads:Schedule:PreRollWeights` | Weight of "0, 1, 2, … opening ads" (max 6 entries). Default `[5,40,40,15]` favours more ads at the start |
 | `Ads:Schedule:MidRollIntervalRatio` / `JitterRatio` | One mid-roll per this fraction of the duration (0.2 = every 20 %), ± jitter fraction |
