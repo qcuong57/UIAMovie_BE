@@ -61,6 +61,7 @@ public class MovieDbContext : DbContext
 
     public DbSet<HomeSection> HomeSections { get; set; }
     public DbSet<HomeSectionItem> HomeSectionItems { get; set; }
+    public DbSet<PlaybackTelemetryEvent> PlaybackTelemetryEvents { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -724,6 +725,22 @@ public class MovieDbContext : DbContext
             entity.Property(e => e.SessionId).HasMaxLength(64);
             entity.HasOne<Banner>().WithMany().HasForeignKey(e => e.BannerId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.BannerId, e.Type, e.CreatedAt });
+        });
+
+        modelBuilder.Entity<PlaybackTelemetryEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventType).HasMaxLength(32).IsRequired();
+            entity.Property(e => e.ContentType).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.AnonymousHash).HasMaxLength(64);
+            entity.Property(e => e.SourceSessionId).HasMaxLength(128);
+            entity.Property(e => e.EventKey).HasMaxLength(160);
+            entity.Property(e => e.ErrorCode).HasMaxLength(64);
+            entity.Property(e => e.Device).HasMaxLength(16);
+            entity.Property(e => e.Browser).HasMaxLength(16);
+            entity.HasIndex(e => new { e.OccurredAt, e.EventType });
+            entity.HasIndex(e => new { e.ContentType, e.ContentId, e.OccurredAt });
+            entity.HasIndex(e => e.EventKey).IsUnique().HasFilter("\"EventKey\" IS NOT NULL");
         });
 
         modelBuilder.Entity<PaymentOrder>().HasIndex(o => o.BannerId);

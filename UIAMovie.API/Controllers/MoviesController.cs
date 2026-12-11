@@ -9,6 +9,7 @@ using System.Linq;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UIAMovie.API.Controllers;
 using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IServices;
@@ -28,6 +29,7 @@ public class MoviesController : ControllerBase
     private readonly IGenreService _genreService;
     private readonly ISubscriptionChecker _subscriptionChecker;
     private readonly TmdbImportJobs _importJobs;
+    private readonly IPlaybackTelemetryService _telemetry;
 
     public MoviesController(
         IMovieService movieService,
@@ -35,7 +37,8 @@ public class MoviesController : ControllerBase
         ICloudinaryService cloudinaryService,
         IGenreService genreService,
         ISubscriptionChecker subscriptionChecker,
-        TmdbImportJobs importJobs)
+        TmdbImportJobs importJobs,
+        IPlaybackTelemetryService telemetry)
     {
         _movieService = movieService;
         _tmdbService = tmdbService;
@@ -43,6 +46,7 @@ public class MoviesController : ControllerBase
         _genreService = genreService;
         _subscriptionChecker = subscriptionChecker;
         _importJobs = importJobs;
+        _telemetry = telemetry;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -142,7 +146,7 @@ public class MoviesController : ControllerBase
             return NotFound(new ApiErrorResponseDTO { Message = "Không tìm thấy phim", StatusCode = 404 });
 
         // Gắn ContentAccessDTO nếu user đã đăng nhập
-        var userId = TryGetUserId();
+        var (userId, guestId) = PlayerIdentity.Resolve(this);
         if (userId.HasValue)
         {
             movie.Access = await BuildContentAccessAsync(movie, userId.Value);
@@ -158,7 +162,15 @@ public class MoviesController : ControllerBase
             };
         }
 
+        await TryRecordTelemetryAsync(() => _telemetry.RecordDetailOpenedAsync(
+            "movie", movie.Id, userId, guestId));
+
         return Ok(new ApiResponseDTO<object> { Data = movie, Message = "Thành công" });
+    }
+
+    private async Task TryRecordTelemetryAsync(Func<Task> action)
+    {
+        try { await action(); } catch { /* telemetry must never interrupt a content request */ }
     }
 
     // ═══════════════════════════════════════════════════════════════════

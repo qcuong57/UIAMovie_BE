@@ -479,9 +479,10 @@ public class TmdbService : ITmdbService
             ep.StillUrl = BuildImageUrl(ep.StillPath, "w300");
 
         // ── Bước 2: Lấy bản en-US để fallback ────────────────────────────────
-        // Chỉ gọi nếu season overview trống HOẶC có bất kỳ episode nào trống overview
-        var needsEnFallback = string.IsNullOrWhiteSpace(result.Overview)
-                              || result.Episodes.Any(ep => string.IsNullOrWhiteSpace(ep.Overview));
+        // TMDB đôi khi trả bản tiếng Anh dù request là vi-VN. Không chỉ kiểm tra
+        // rỗng: phải kiểm tra ngôn ngữ để các overview tiếng Anh cũng được dịch.
+        var needsEnFallback = !IsVietnameseText(result.Overview)
+                              || result.Episodes.Any(ep => !IsVietnameseText(ep.Overview));
 
         TmdbSeasonDetailDTO? enResult = null;
         if (needsEnFallback)
@@ -496,29 +497,36 @@ public class TmdbService : ITmdbService
         }
 
         // ── Bước 3: Dịch season overview nếu cần ─────────────────────────────
-        if (string.IsNullOrWhiteSpace(result.Overview)
-            && enResult != null
-            && !string.IsNullOrWhiteSpace(enResult.Overview))
+        if (!IsVietnameseText(result.Overview)
+            && !string.IsNullOrWhiteSpace(result.Overview))
+        {
+            result.Overview = await TranslateTextAsync(result.Overview);
+        }
+        else if (string.IsNullOrWhiteSpace(result.Overview)
+                 && enResult != null
+                 && !string.IsNullOrWhiteSpace(enResult.Overview))
         {
             result.Overview = await TranslateTextAsync(enResult.Overview);
         }
 
         // ── Bước 4: Dịch từng episode overview nếu cần ───────────────────────
         // Build lookup từ enResult để tránh nested loop
-        var enEpisodeMap = enResult?.Episodes
-                               .ToDictionary(e => e.EpisodeNumber, e => e.Overview)
-                           ?? new Dictionary<int, string?>();
+        Dictionary<int, string> enEpisodeMap = enResult?.Episodes
+            .Where(e => e.Overview != null)
+            .ToDictionary(e => e.EpisodeNumber, e => e.Overview!)
+            ?? new Dictionary<int, string>();
 
         // Gom các episode cần dịch rồi dịch theo lô (Groq: nhiều tập / 1 request; provider khác: song song)
         var pending = new List<(TmdbEpisodeDTO Ep, string En)>();
         foreach (var ep in result.Episodes)
         {
-            if (!string.IsNullOrWhiteSpace(ep.Overview)) continue; // đã có tiếng Việt
+            if (IsVietnameseText(ep.Overview)) continue; // TMDB đã trả tiếng Việt
 
             enEpisodeMap.TryGetValue(ep.EpisodeNumber, out var enOverview);
-            if (string.IsNullOrWhiteSpace(enOverview)) continue; // en cũng trống
+            var source = !string.IsNullOrWhiteSpace(ep.Overview) ? ep.Overview : enOverview;
+            if (string.IsNullOrWhiteSpace(source)) continue; // cả hai bản đều trống
 
-            pending.Add((ep, enOverview));
+            pending.Add((ep, source));
         }
 
         if (pending.Count > 0)
@@ -698,10 +706,26 @@ public class TmdbService : ITmdbService
         @"[\u0400-\u04FF\u0600-\u06FF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]",
         RegexOptions.Compiled);
 
+    private static readonly Regex VietnameseWord = new(
+        @"\b(của|và|là|một|trong|khi|những|người|được|với|cho|không|này|phim|câu|chuyện|cuộc|từ|đến|sau|trên|bắt|đầu|giữa|gia đình)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static bool IsVietnameseText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        // Các chữ đặc trưng của tiếng Việt giúp nhận diện cả những câu ngắn.
+        if (text.Any(c => "ăâđêôơưĂÂĐÊÔƠƯ".Contains(c))) return true;
+
+        // Một số mô tả tiếng Việt không dấu vẫn cần được giữ nguyên.
+        return VietnameseWord.IsMatch(text);
+    }
+
     /// <summary>
     /// Chuẩn hoá tên + overview cho import. kind = "movie" | "tv".
-    /// Luôn lấy bản en-US từ TMDB (bất kể ngôn ngữ gốc là gì) rồi dịch sang tiếng Việt:
-    ///  • Overview: en-US → TranslateTextAsync. en-US trống thì giữ bản vi-VN.
+    ///  • Overview: vi-VN trên TMDB có nội dung tiếng Việt → GIỮ NGUYÊN, không dịch.
+    ///    Nếu TMDB trả tiếng Anh (kể cả giá trị không rỗng) thì dịch sang tiếng Việt;
+    ///    nếu vi-VN trống thì dùng bản en-US để dịch (en-US cũng trống thì để rỗng).
     ///  • Tên: nếu vi-VN đã là tên tiếng Việt thật (chữ Latin và khác tên en-US) thì giữ nguyên;
     ///    còn lại dịch tên en-US sang tiếng Việt (tắt bằng Translation:TranslateTitles = false → dùng tên en-US).
     /// </summary>
@@ -730,9 +754,16 @@ public class TmdbService : ITmdbService
         }
 
         // Overview và tên dịch SONG SONG (trước đây nối tiếp nhau)
-        var overviewTask = !string.IsNullOrWhiteSpace(enOverview)
-            ? TranslateTextAsync(enOverview)
-            : Task.FromResult(overview);
+        // Overview tiếng Việt giữ nguyên; bản tiếng Anh hoặc bản vi-VN trống thì dịch.
+        Task<string> overviewTask;
+        if (IsVietnameseText(overview))
+            overviewTask = Task.FromResult(overview);
+        else if (!string.IsNullOrWhiteSpace(overview))
+            overviewTask = TranslateTextAsync(overview);
+        else if (!string.IsNullOrWhiteSpace(enOverview))
+            overviewTask = TranslateTextAsync(enOverview);
+        else
+            overviewTask = Task.FromResult(string.Empty);
 
         var titleTask = Task.FromResult(title);
         if (!string.IsNullOrWhiteSpace(enTitle) && !NonLatinTitle.IsMatch(enTitle))
@@ -1124,7 +1155,8 @@ public class TmdbService : ITmdbService
             text = text[..4500] + "...";
 
         var encoded = Uri.EscapeDataString(text);
-        var url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&q={encoded}";
+        // Auto-detect nguồn vì TMDB có thể trả tiếng Anh dù request language=vi-VN.
+        var url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q={encoded}";
 
         await _googleFreeGate.WaitAsync();
         try
@@ -1174,7 +1206,6 @@ public class TmdbService : ITmdbService
         var payload = JsonSerializer.Serialize(new
         {
             q = text,
-            source = "en",
             target = "vi",
             format = "text"
         });

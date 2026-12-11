@@ -13,7 +13,7 @@ using UIAMovie.Application.Services;
 namespace UIAMovie.Controllers;
 
 /// <summary>
-/// Nhận telemetry từ client và ghi vào metric (không chạm PostgreSQL).
+/// Nhận telemetry từ client và ghi vào metric; playback errors được lưu thêm để phục vụ Admin analytics.
 /// Ẩn danh, luôn 204. Mọi giá trị tag đều được whitelist / chuẩn hoá để chặn bùng nổ cardinality.
 /// </summary>
 [ApiController]
@@ -22,14 +22,20 @@ namespace UIAMovie.Controllers;
 public class TelemetryController : ControllerBase
 {
     private readonly IPlayerTelemetryService _telemetry;
+    private readonly IPlaybackTelemetryService _playbackTelemetry;
 
-    public TelemetryController(IPlayerTelemetryService telemetry) => _telemetry = telemetry;
+    public TelemetryController(IPlayerTelemetryService telemetry, IPlaybackTelemetryService playbackTelemetry)
+    {
+        _telemetry = telemetry;
+        _playbackTelemetry = playbackTelemetry;
+    }
 
     const int MaxSessions = 20, MaxVitals = 20, MaxTimings = 50, MaxErrorsPerSession = 10;
 
     static readonly HashSet<string> Kinds = new() { "movie", "episode" };
     static readonly HashSet<string> Platforms = new() { "mse", "native" };
     static readonly HashSet<string> Devices = new() { "mobile", "desktop" };
+    static readonly HashSet<string> Browsers = new() { "chrome", "firefox", "safari", "edge", "opera", "unknown" };
     static readonly HashSet<string> VitalNames = new() { "LCP", "INP", "CLS", "TTFB", "FCP" };
     static readonly HashSet<string> Ratings = new() { "good", "needs-improvement", "poor" };
     static readonly HashSet<string> Methods = new() { "GET", "POST", "PUT", "PATCH", "DELETE" };
@@ -51,15 +57,40 @@ public class TelemetryController : ControllerBase
     [HttpPost("player")]
     [AllowAnonymous]
     [RequestSizeLimit(32 * 1024)]
-    public IActionResult Ingest([FromBody] TelemetryBatchDTO? body)
+    public async Task<IActionResult> Ingest([FromBody] TelemetryBatchDTO? body, CancellationToken cancellationToken)
     {
         if (body == null) return NoContent();
 
-        foreach (var s in (body.Sessions ?? new()).Take(MaxSessions)) RecordSession(s);
+        foreach (var s in (body.Sessions ?? new()).Take(MaxSessions))
+        {
+            RecordSession(s);
+            await RecordPlaybackErrorsAsync(s, cancellationToken);
+        }
         foreach (var v in (body.Vitals ?? new()).Take(MaxVitals)) RecordVital(v);
         foreach (var t in (body.ApiTimings ?? new()).Take(MaxTimings)) RecordApiTiming(t);
 
         return NoContent();
+    }
+
+    private async Task RecordPlaybackErrorsAsync(PlayerSessionDTO session, CancellationToken cancellationToken)
+    {
+        var errors = (session.Errors ?? new()).Where(ErrorCodes.Contains).Take(MaxErrorsPerSession);
+        var kind = Pick(session.Kind, Kinds, "movie");
+        var device = Pick(session.Device, Devices, "desktop");
+        var browser = Pick(session.Browser, Browsers, "unknown");
+
+        foreach (var errorCode in errors)
+        {
+            try
+            {
+                await _playbackTelemetry.RecordPlaybackErrorAsync(
+                    kind, session.ContentId, errorCode, device, browser, cancellationToken);
+            }
+            catch
+            {
+                // Client telemetry is best effort and must not fail the beacon request.
+            }
+        }
     }
 
     /// <summary>[Admin] Số liệu tổng hợp theo giờ (UTC), tối đa 31 ngày.</summary>

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using UIAMovie.API.Controllers;
 using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IServices;
@@ -23,6 +24,7 @@ public class TvShowsController : ControllerBase
     private readonly ICloudinaryService _cloudinaryService;
     private readonly ISubscriptionChecker _subscriptionChecker;
     private readonly TmdbImportJobs _importJobs;
+    private readonly IPlaybackTelemetryService _telemetry;
 
     public TvShowsController(
         ITvShowService tvShowService,
@@ -30,7 +32,8 @@ public class TvShowsController : ControllerBase
         IGenreService genreService,
         ICloudinaryService cloudinaryService,
         ISubscriptionChecker subscriptionChecker,
-        TmdbImportJobs importJobs)
+        TmdbImportJobs importJobs,
+        IPlaybackTelemetryService telemetry)
     {
         _tvShowService = tvShowService;
         _tmdbService = tmdbService;
@@ -38,6 +41,7 @@ public class TvShowsController : ControllerBase
         _cloudinaryService = cloudinaryService;
         _subscriptionChecker = subscriptionChecker;
         _importJobs = importJobs;
+        _telemetry = telemetry;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -79,7 +83,7 @@ public class TvShowsController : ControllerBase
             return NotFound(new ApiErrorResponseDTO { Message = "Không tìm thấy TV show", StatusCode = 404 });
 
         // Gắn ContentAccessDTO nếu user đã đăng nhập
-        var userId = TryGetUserId();
+        var (userId, guestId) = PlayerIdentity.Resolve(this);
         if (userId.HasValue)
         {
             show.Access = await BuildContentAccessAsync(show, userId.Value);
@@ -95,7 +99,15 @@ public class TvShowsController : ControllerBase
             };
         }
 
+        await TryRecordTelemetryAsync(() => _telemetry.RecordDetailOpenedAsync(
+            "tvshow", show.Id, userId, guestId));
+
         return Ok(new ApiResponseDTO<object> { Data = show, Message = "Thành công" });
+    }
+
+    private async Task TryRecordTelemetryAsync(Func<Task> action)
+    {
+        try { await action(); } catch { /* telemetry must never interrupt a content request */ }
     }
 
     [HttpGet("search/actor")]

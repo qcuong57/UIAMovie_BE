@@ -307,6 +307,28 @@ namespace UIAMovie.Infrastructure.Migrations
                     b.ToTable("BannerEvents");
                 });
 
+            modelBuilder.Entity("UIAMovie.Domain.Entities.PlaybackTelemetryEvent", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("AnonymousHash").HasMaxLength(64).HasColumnType("character varying(64)");
+                    b.Property<Guid?>("ContentId").HasColumnType("uuid");
+                    b.Property<string>("Browser").HasMaxLength(16).HasColumnType("character varying(16)");
+                    b.Property<string>("Device").HasMaxLength(16).HasColumnType("character varying(16)");
+                    b.Property<string>("ErrorCode").HasMaxLength(64).HasColumnType("character varying(64)");
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(16).HasColumnType("character varying(16)");
+                    b.Property<int?>("DurationSeconds").HasColumnType("integer");
+                    b.Property<string>("EventKey").HasMaxLength(160).HasColumnType("character varying(160)");
+                    b.Property<string>("EventType").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+                    b.Property<DateTime>("OccurredAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("SourceSessionId").HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.Property<int?>("WatchSeconds").HasColumnType("integer");
+                    b.HasKey("Id");
+                    b.HasIndex("ContentType", "ContentId", "OccurredAt");
+                    b.HasIndex("EventKey").IsUnique().HasFilter("\"EventKey\" IS NOT NULL");
+                    b.HasIndex("OccurredAt", "EventType");
+                    b.ToTable("PlaybackTelemetryEvents");
+                });
+
             modelBuilder.Entity("UIAMovie.Domain.Entities.Episode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1830,7 +1852,7 @@ namespace UIAMovie.Infrastructure.Migrations
                             Email = "quoccuong572003@gmail.com",
                             Is2FaEnabled = false,
                             IsActive = true,
-                            PasswordHash = "$2a$11$1FQfQA1igD0wIstPFUwKyOTc8pbtSHYJM7oNKR6ZcWkOldwOjqXX2",
+                            PasswordHash = "$2a$11$Tq24rXc76jThiT/BgXQK8.KgzMbimrS2JLcDJkMbTKgBYqxHm9PcG",
                             Role = "Admin",
                             SubscriptionType = "premium",
                             UpdatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),

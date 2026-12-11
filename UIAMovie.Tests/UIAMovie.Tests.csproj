@@ -23,6 +23,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\UIAMovie.Application\UIAMovie.Application.csproj" />
+        <ProjectReference Include="..\UIAMovie.API\UIAMovie.API.csproj" />
     </ItemGroup>
 
 </Project>

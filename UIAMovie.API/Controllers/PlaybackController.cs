@@ -19,17 +19,20 @@ public class PlaybackController : ControllerBase
     private readonly IRepository<Season> _seasonRepository;
     private readonly IRepository<Episode> _episodeRepository;
     private readonly IPlaySessionService _playSessions;
+    private readonly IPlaybackTelemetryService _telemetry;
 
     public PlaybackController(
         IPlaybackService playbackService,
         IRepository<Season> seasonRepository,
         IRepository<Episode> episodeRepository,
-        IPlaySessionService playSessions)
+        IPlaySessionService playSessions,
+        IPlaybackTelemetryService telemetry)
     {
         _playbackService = playbackService;
         _seasonRepository = seasonRepository;
         _episodeRepository = episodeRepository;
         _playSessions = playSessions;
+        _telemetry = telemetry;
     }
 
     // ============================================================
@@ -76,6 +79,7 @@ public class PlaybackController : ControllerBase
         {
             var gate = await RequirePlaySessionAsync(AdContentType.Movie, movieId);
             if (gate != null) return gate;
+            await TryRecordStartedAsync("movie", movieId);
         }
 
         return Ok(result);
@@ -126,6 +130,7 @@ public class PlaybackController : ControllerBase
             // ContentId của session với tập phim = EpisodeId
             var gate = await RequirePlaySessionAsync(AdContentType.Episode, episodeId);
             if (gate != null) return gate;
+            await TryRecordStartedAsync("episode", episodeId);
         }
 
         return Ok(result);
@@ -186,5 +191,17 @@ public class PlaybackController : ControllerBase
             return userId;
 
         return null;
+    }
+
+    private async Task TryRecordStartedAsync(string contentType, Guid contentId)
+    {
+        try
+        {
+            var (userId, guestId) = PlayerIdentity.Resolve(this);
+            await _telemetry.RecordPlaybackStartedAsync(
+                contentType, contentId, userId, guestId,
+                Request.Headers["X-Play-Session"].FirstOrDefault());
+        }
+        catch { /* telemetry must never interrupt playback */ }
     }
 }

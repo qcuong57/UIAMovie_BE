@@ -38,17 +38,20 @@ public class ViewTrackingService : IViewTrackingService
     private readonly IContentMetaProvider _meta;
     private readonly ISubscriptionChecker _subscriptionChecker;
     private readonly IClock _clock;
+    private readonly IPlaybackTelemetryService _telemetry;
 
     public ViewTrackingService(
         IViewSessionRepository sessionRepository,
         IContentMetaProvider meta,
         ISubscriptionChecker subscriptionChecker,
-        IClock clock)
+        IClock clock,
+        IPlaybackTelemetryService telemetry)
     {
         _sessionRepository = sessionRepository;
         _meta = meta;
         _subscriptionChecker = subscriptionChecker;
         _clock = clock;
+        _telemetry = telemetry;
     }
 
     // ── MOVIE ───────────────────────────────────────────────────────────────
@@ -77,6 +80,9 @@ public class ViewTrackingService : IViewTrackingService
 
             if (counted && !session.IsCountedAsView)
                 await _sessionRepository.TryClaimMovieViewAsync(session);
+
+            await TryRecordProgressAsync("movie", dto.MovieId, userId, guestId, session.Id, total,
+                Math.Max(1, (movie.DurationMinutes ?? 1) * 60));
 
             return new HeartbeatResultDTO { AccumulatedSeconds = total, IsCountedAsView = counted };
         }
@@ -140,6 +146,12 @@ public class ViewTrackingService : IViewTrackingService
             if (counted && !session.IsCountedAsView)
                 await _sessionRepository.TryClaimTvShowViewAsync(session);
 
+            var durationSeconds = Math.Max(1, (runtimeMinutes ?? 1) * 60);
+            var telemetryContentType = dto.EpisodeId.HasValue ? "episode" : "tvshow";
+            var telemetryContentId = dto.EpisodeId ?? dto.TvShowId;
+            await TryRecordProgressAsync(telemetryContentType, telemetryContentId, userId, guestId,
+                session.Id, total, durationSeconds);
+
             return new HeartbeatResultDTO { AccumulatedSeconds = total, IsCountedAsView = counted };
         }
         finally
@@ -176,6 +188,23 @@ public class ViewTrackingService : IViewTrackingService
     {
         if (!userId.HasValue && string.IsNullOrWhiteSpace(guestId))
             throw new ArgumentException("Missing user or guest identity");
+    }
+
+    private async Task TryRecordProgressAsync(string contentType, Guid contentId, Guid? userId, string? guestId,
+        Guid sourceSessionId, int watchSeconds, int durationSeconds)
+    {
+        try
+        {
+            await _telemetry.RecordProgressAsync(contentType, contentId, userId, guestId,
+                sourceSessionId, watchSeconds, durationSeconds);
+            if (watchSeconds >= Math.Ceiling(durationSeconds * 0.9))
+                await _telemetry.RecordCompletedAsync(contentType, contentId, userId, guestId,
+                    sourceSessionId, watchSeconds, durationSeconds);
+        }
+        catch
+        {
+            // Telemetry is best effort and must never fail a valid heartbeat.
+        }
     }
 
     /// <summary>
