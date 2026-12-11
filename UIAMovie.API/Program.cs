@@ -24,6 +24,7 @@ using UIAMovie.Application.AutoRules;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IRepositories;
 using UIAMovie.Application.Interfaces.IServices;
+using UIAMovie.Application.Options;
 using UIAMovie.Application.Security;
 using UIAMovie.Application.Services;
 using UIAMovie.Application.Validators;
@@ -39,6 +40,7 @@ using UIAMovie.Infrastructure.Messaging;
 using UIAMovie.Infrastructure.Repositories;
 using UIAMovie.Infrastructure.Security;
 using UIAMovie.Infrastructure.Services;
+using UIAMovie.Infrastructure.Translation;
 using UIAMovie.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -136,8 +138,11 @@ builder.Services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
 
 // AI
 builder.Services.Configure<GroqOptions>(builder.Configuration.GetSection("Groq"));
+builder.Services.Configure<TranslationOptions>(builder.Configuration.GetSection("Translation"));
 builder.Services.AddSingleton<IAiRateLimiter, SlidingWindowAiRateLimiter>();
 builder.Services.AddHttpClient<IAiProvider, GroqProvider>();
+builder.Services.AddHttpClient<ITranslationProvider, DeepLTranslationProvider>(client =>
+    client.Timeout = TimeSpan.FromSeconds(30));
 
 
 builder.Services.AddScoped<IMovieRetriever, MovieRetriever>();
@@ -148,6 +153,7 @@ builder.Services.AddScoped<IAiRouter, AiRouter>();
 builder.Services.AddScoped<MovieCompareTool>();
 builder.Services.AddScoped<ReviewSummaryTool>();
 builder.Services.AddScoped<IAiAssistantService, AiAssistantService>();
+builder.Services.AddScoped<ITranslationService, TranslationService>();
 builder.Services.AddScoped<IGroqService, GroqService>(); // không dùng typed HttpClient: GroqService gọi AI qua IAiProvider
 builder.Services.AddScoped<ITvShowService, TvShowService>();
 builder.Services.AddScoped<IRepository<TvShowVideo>, Repository<TvShowVideo>>();

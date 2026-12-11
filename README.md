@@ -966,7 +966,23 @@ The migration adds `Banners`, `BannerEvents` (cascade delete from the banner) an
 
 ### Other modules
 
-TV shows, seasons / episodes, subtitles, playback, view tracking (heartbeat), notifications, the AI assistant (`/api/ai/chat`) and the SignalR hub (`/hubs/notifications`) follow the same conventions. Run the API in Development and open Swagger for the full, current list.
+TV shows, seasons / episodes, subtitles, playback, view tracking (heartbeat), notifications, the AI assistant (`/api/ai/chat`), translation (`/api/translation`) and the SignalR hub (`/hubs/notifications`) follow the same conventions. Run the API in Development and open Swagger for the full, current list.
+
+### Translation — `/api/translation`
+
+`POST /api/translation` translates one text through the server-side DeepL provider. The endpoint is public but uses the `ai` rate-limit policy: 20 requests/minute per signed-in user or 5 requests/minute per guest IP. The DeepL key is never sent to the frontend.
+
+Request:
+
+```json
+{
+  "text": "Hello, welcome to UIAMovie",
+  "sourceLanguage": "en",
+  "targetLanguage": "vi"
+}
+```
+
+`sourceLanguage` is optional; when omitted, DeepL detects the source language. `targetLanguage` must be supported by DeepL. The API accepts at most 2,000 characters per request. See DeepL's [supported languages](https://developers.deepl.com/docs/getting-started/supported-languages) before populating a language selector.
 
 ---
 
@@ -1118,6 +1134,12 @@ Swagger is available in Development at `/swagger`. A health message is served at
     "ImageBaseUrl": "https://image.tmdb.org/t/p/w500"
   },
   "Groq": { },
+  "Translation": {
+    "ApiProvider": "DeepL",
+    "ApiKey": "",
+    "BaseUrl": "https://api-free.deepl.com/v2/translate",
+    "PreserveFormatting": true
+  },
   "Sepay": { },
   "VNPay": {
     "TmnCode": "",
@@ -1140,7 +1162,7 @@ Swagger is available in Development at `/swagger`. A health message is served at
 }
 ```
 
-`Groq` and `VNPay` bind to `GroqOptions` and `VnpayOptions`; see those classes for the exact keys. `Sepay` holds the SePay merchant credentials and the IPN secret used by `SepayPaymentService` (see its options class for the exact keys). Subscription plans and home collections are **not** configured here: they live in the database and are managed from the admin UI.
+`Groq` and `VNPay` bind to `GroqOptions` and `VnpayOptions`; see those classes for the exact keys. `Translation:ApiProvider` currently supports `DeepL` for `POST /api/translation`; `Translation:ApiKey` is the server-side DeepL key and `Translation:BaseUrl` selects the DeepL Free or Pro endpoint. `Sepay` holds the SePay merchant credentials and the IPN secret used by `SepayPaymentService` (see its options class for the exact keys). Subscription plans and home collections are **not** configured here: they live in the database and are managed from the admin UI.
 
 | Key | Description |
 |---|---|
@@ -1158,6 +1180,10 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `Email:*` | SMTP settings |
 | `Cloudinary:*` | Cloudinary credentials |
 | `Tmdb:ApiKey` | TMDB v3 key |
+| `Translation:ApiProvider` | Translation provider for `/api/translation`; currently `DeepL` |
+| `Translation:ApiKey` | Server-side DeepL API key. Set with `Translation__ApiKey`; never expose it to the frontend or commit it |
+| `Translation:BaseUrl` | DeepL endpoint: `https://api-free.deepl.com/v2/translate` for Free or `https://api.deepl.com/v2/translate` for Pro |
+| `Translation:PreserveFormatting` | Whether DeepL should preserve source formatting; defaults to `true` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OTLP collector endpoint. Required for centralized metrics/traces across multiple API instances; without it, the in-memory admin telemetry is instance-local |
 | `OTEL_SERVICE_INSTANCE_ID` | Optional stable instance identifier exported as `service.instance.id` and returned by `/api/telemetry/system` |
 | `Ads:Schedule:Mode` | `Fixed` (default) or `Random`. Admins can override it at runtime from the admin UI |
