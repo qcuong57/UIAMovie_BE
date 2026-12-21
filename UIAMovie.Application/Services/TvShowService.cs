@@ -10,10 +10,10 @@ namespace UIAMovie.Application.Services;
 
 public interface ITvShowService
 {
-    Task<PaginatedDTO<TvShowSummaryDTO>> GetTvShowsAsync(FilterTvShowsDTO filter);
+    Task<PaginatedDTO<TvShowSummaryDTO>> GetTvShowsAsync(FilterTvShowsDTO filter, CancellationToken cancellationToken = default);
     Task<int> GetTotalCountAsync();
     Task<IEnumerable<TrendingTvShowDTO>> GetTrendingTvShowsAsync();
-    Task<TvShowDTO?> GetTvShowByIdAsync(Guid id);
+    Task<TvShowDTO?> GetTvShowByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<TvShowDTO?> GetTvShowByTmdbIdAsync(int tmdbId);
     Task<Guid> CreateTvShowAsync(CreateTvShowDTO dto);
     Task<IEnumerable<PersonSearchDTO>> SearchPersonsAsync(string query);
@@ -113,9 +113,9 @@ public class TvShowService : ITvShowService
         _notificationService = notificationService;
     }
 
-    public async Task<PaginatedDTO<TvShowSummaryDTO>> GetTvShowsAsync(FilterTvShowsDTO filter)
+    public async Task<PaginatedDTO<TvShowSummaryDTO>> GetTvShowsAsync(FilterTvShowsDTO filter, CancellationToken cancellationToken = default)
     {
-        var (shows, totalCount) = await _tvShowRepository.GetPagedAsync(filter);
+        var (shows, totalCount) = await _tvShowRepository.GetPagedAsync(filter, cancellationToken);
         var items = shows.Select(MapToSummaryDTO).ToList();
 
         return new PaginatedDTO<TvShowSummaryDTO>
@@ -157,13 +157,14 @@ public class TvShowService : ITvShowService
         return trending;
     }
 
-    public async Task<TvShowDTO?> GetTvShowByIdAsync(Guid id)
+    public async Task<TvShowDTO?> GetTvShowByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var cacheKey = string.Format(TVSHOW_CACHE_KEY, id);
         var cached = await _cacheService.GetAsync<TvShowDTO>(cacheKey);
         if (cached != null) return cached;
 
-        var show = await _tvShowRepository.GetByIdWithDetailsAsync(id);
+        var show = await _tvShowRepository.GetByIdWithDetailsAsync(id, cancellationToken);
         if (show == null) return null;
 
         var dto = MapToDTO(show);

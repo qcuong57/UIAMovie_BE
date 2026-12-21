@@ -11,10 +11,10 @@ namespace UIAMovie.Application.Services;
 
 public interface IMovieService
 {
-    Task<PaginatedDTO<MovieDTO>> GetMoviesAsync(FilterMoviesDTO filter);
+    Task<PaginatedDTO<MovieDTO>> GetMoviesAsync(FilterMoviesDTO filter, CancellationToken cancellationToken = default);
     Task<int> GetTotalCountAsync();
     Task<IEnumerable<TrendingMovieDTO>> GetTrendingMoviesAsync();
-    Task<MovieDTO?> GetMovieByIdAsync(Guid movieId);
+    Task<MovieDTO?> GetMovieByIdAsync(Guid movieId, CancellationToken cancellationToken = default);
     Task<MovieDTO?> GetMovieByTmdbIdAsync(int tmdbId);
     Task<Guid> CreateMovieAsync(CreateMovieDTO dto);
     Task<bool> UpdateMovieAsync(Guid movieId, UpdateMovieDTO dto);
@@ -28,11 +28,11 @@ public interface IMovieService
     Task<bool> DeleteVideoAsync(Guid videoId);
     Task<bool> AddFavoriteAsync(Guid userId, Guid movieId);
     Task<bool> RemoveFavoriteAsync(Guid userId, Guid movieId);
-    Task<IEnumerable<FavoriteDTO>> GetFavoritesAsync(Guid userId);
+    Task<IEnumerable<FavoriteDTO>> GetFavoritesAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default);
     Task UpdateWatchProgressAsync(Guid userId, Guid movieId, int progressMinutes, bool isCompleted);
     /// <summary>Phiên bản chính xác theo giây (HLS player). durationSeconds NULL = không cập nhật tổng thời lượng.</summary>
     Task UpdateWatchProgressAsync(Guid userId, Guid movieId, int progressSeconds, int? durationSeconds, bool isCompleted);
-    Task<IEnumerable<WatchHistoryDTO>> GetWatchHistoryAsync(Guid userId);
+    Task<IEnumerable<WatchHistoryDTO>> GetWatchHistoryAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default);
     Task<bool> DeleteWatchHistoryAsync(Guid userId, Guid historyId);
     Task ClearWatchHistoryAsync(Guid userId);
     Task<IEnumerable<string>> GetPersonImagesAsync(Guid personId);
@@ -98,9 +98,9 @@ public class MovieService : IMovieService
         _notificationService = notificationService;
     }
 
-    public async Task<PaginatedDTO<MovieDTO>> GetMoviesAsync(FilterMoviesDTO filter)
+    public async Task<PaginatedDTO<MovieDTO>> GetMoviesAsync(FilterMoviesDTO filter, CancellationToken cancellationToken = default)
     {
-        var (movies, totalCount) = await _movieRepository.GetPagedAsync(filter);
+        var (movies, totalCount) = await _movieRepository.GetPagedAsync(filter, cancellationToken);
         var items = movies.Select(MapToDTO).ToList();
 
         return new PaginatedDTO<MovieDTO>
@@ -142,13 +142,14 @@ public class MovieService : IMovieService
         return trending;
     }
 
-    public async Task<MovieDTO?> GetMovieByIdAsync(Guid movieId)
+    public async Task<MovieDTO?> GetMovieByIdAsync(Guid movieId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var cacheKey = string.Format(MOVIE_CACHE_KEY, movieId);
         var cached = await _cacheService.GetAsync<MovieDTO>(cacheKey);
         if (cached != null) return cached;
 
-        var movie = await _movieRepository.GetByIdWithDetailsAsync(movieId);
+        var movie = await _movieRepository.GetByIdWithDetailsAsync(movieId, cancellationToken);
         if (movie == null) return null;
 
         var dto = MapToDTO(movie);
@@ -476,9 +477,14 @@ public class MovieService : IMovieService
         return true;
     }
 
-    public async Task<IEnumerable<FavoriteDTO>> GetFavoritesAsync(Guid userId)
+    public async Task<IEnumerable<FavoriteDTO>> GetFavoritesAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default)
     {
-        var favorites = await _favoriteRepository.FindAsync(f => f.UserId == userId);
+        limit = Math.Clamp(limit, 1, 100);
+        var favorites = (await _favoriteRepository.FindPageAsync(
+            f => f.UserId == userId,
+            f => f.Id,
+            descending: true,
+            limit, cancellationToken)).ToList();
         var movieIds = favorites.Select(f => f.MovieId).Distinct().ToList();
         var movies = await _movieRepository.GetPagedAsync(new FilterMoviesDTO
         {
@@ -579,9 +585,14 @@ public class MovieService : IMovieService
         return true;
     }
 
-    public async Task<IEnumerable<WatchHistoryDTO>> GetWatchHistoryAsync(Guid userId)
+    public async Task<IEnumerable<WatchHistoryDTO>> GetWatchHistoryAsync(Guid userId, int limit = 20, CancellationToken cancellationToken = default)
     {
-        var histories = await _watchHistoryRepository.FindAsync(h => h.UserId == userId);
+        limit = Math.Clamp(limit, 1, 100);
+        var histories = (await _watchHistoryRepository.FindPageAsync(
+            h => h.UserId == userId,
+            h => h.WatchedAt,
+            descending: true,
+            limit, cancellationToken)).ToList();
         var movieIds = histories.Select(h => h.MovieId).Distinct().ToList();
         var movies = await _movieRepository.GetPagedAsync(new FilterMoviesDTO
         {

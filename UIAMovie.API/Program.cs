@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -19,6 +20,7 @@ using UIAMovie.Services;
 using UIAMovie.Application.AI.Intent;
 using UIAMovie.Application.AI.Orchestration;
 using UIAMovie.Application.AI.Retrieval;
+using UIAMovie.Application.AI.Resolution;
 using UIAMovie.Application.AI.Tools;
 using UIAMovie.Application.AutoRules;
 using UIAMovie.Application.Interfaces;
@@ -139,7 +141,10 @@ builder.Services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
 // AI
 builder.Services.Configure<GroqOptions>(builder.Configuration.GetSection("Groq"));
 builder.Services.Configure<TranslationOptions>(builder.Configuration.GetSection("Translation"));
-builder.Services.AddSingleton<IAiRateLimiter, SlidingWindowAiRateLimiter>();
+builder.Services.AddSingleton<IAiRateLimiter>(sp => new RedisAiRateLimiter(
+    sp.GetRequiredService<IConnectionMultiplexer>(),
+    sp.GetRequiredService<IOptions<GroqOptions>>().Value.RateLimitPermitsPerMinute,
+    sp.GetRequiredService<ILogger<RedisAiRateLimiter>>()));
 builder.Services.AddHttpClient<IAiProvider, GroqProvider>();
 builder.Services.AddHttpClient<ITranslationProvider, DeepLTranslationProvider>(client =>
     client.Timeout = TimeSpan.FromSeconds(30));
@@ -147,10 +152,11 @@ builder.Services.AddHttpClient<ITranslationProvider, DeepLTranslationProvider>(c
 
 builder.Services.AddScoped<IMovieRetriever, MovieRetriever>();
 builder.Services.AddScoped<ITvShowRetriever, TvShowRetriever>();
+builder.Services.AddScoped<IMediaEntityResolver, MediaEntityResolver>();
 builder.Services.AddScoped<ISiteKnowledgeRetriever, SiteKnowledgeRetriever>();
 builder.Services.AddScoped<IUserContextRetriever, UserContextRetriever>();
 builder.Services.AddScoped<IAiRouter, AiRouter>();
-builder.Services.AddScoped<MovieCompareTool>();
+builder.Services.AddScoped<MediaCompareTool>();
 builder.Services.AddScoped<ReviewSummaryTool>();
 builder.Services.AddScoped<IAiAssistantService, AiAssistantService>();
 builder.Services.AddScoped<ITranslationService, TranslationService>();

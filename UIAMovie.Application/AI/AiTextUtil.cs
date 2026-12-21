@@ -31,6 +31,30 @@ public static class AiText
     public static string Slug(string? s)
         => Regex.Replace(RemoveDiacritics(Lower(s)), @"[^a-z0-9]+", " ").Trim();
 
+    public static string StripLeadingPhrase(string? input, params string[] phrases)
+    {
+        var text = input?.Trim() ?? string.Empty;
+        foreach (var phrase in phrases)
+        {
+            if (!text.StartsWith(phrase, StringComparison.OrdinalIgnoreCase)) continue;
+            return text[phrase.Length..].Trim().Trim('"', '\'', '`', '“', '”', '.', ',', '?', '!');
+        }
+
+        return text;
+    }
+
+    public static string StripTrailingPhrase(string? input, params string[] phrases)
+    {
+        var text = (input?.Trim() ?? string.Empty).TrimEnd('.', ',', '?', '!').TrimEnd();
+        foreach (var phrase in phrases)
+        {
+            if (!text.EndsWith(phrase, StringComparison.OrdinalIgnoreCase)) continue;
+            return text[..^phrase.Length].Trim().TrimEnd('.', ',', '?', '!');
+        }
+
+        return text;
+    }
+
     /// <summary>Tìm nguyên từ (không khớp giữa chừng): "vs" không khớp "avsx".</summary>
     public static bool ContainsWord(string haystack, string needle)
     {

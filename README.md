@@ -106,7 +106,7 @@ The React frontend (Vite, deployed on Vercel) lives in a separate repository and
 - Reviews and ratings (1–10) with statistics and moderation
 - Favourites list
 - Real-time notifications through SignalR (`/hubs/notifications`)
-- AI assistant (Groq) with movie / TV retrieval, comparison and review-summary tools, rate limited per user
+- AI assistant (Groq) with movie / TV retrieval, comparison and review-summary tools, rate limited per user; the shared Groq provider quota is enforced through Redis across API instances
 
 ### Performance
 - Redis cache (Upstash) with `GetOrSetAsync` and pipeline batch invalidation
@@ -984,6 +984,43 @@ Request:
 
 `sourceLanguage` is optional; when omitted, DeepL detects the source language. `targetLanguage` must be supported by DeepL. The API accepts at most 2,000 characters per request. See DeepL's [supported languages](https://developers.deepl.com/docs/getting-started/supported-languages) before populating a language selector.
 
+### AI assistant — `/api/ai/chat`
+
+`POST /api/ai/chat` is public and accepts an optional access token. The endpoint uses the `ai` policy: 20 requests/minute per signed-in user or 5 requests/minute per guest IP. The request body is limited to 64 KB; `message` is limited to 500 characters, `history` to 12 turns, and client context fields are length-limited.
+
+The assistant routes movie, TV, site-help, mood, comparison and review questions without exposing provider credentials. User context is bounded to the 10 most recent movie history items and 10 favorites. Review summaries read at most 5 recent published reviews, and bounded reads use database-side filtering, ordering and `Take` rather than loading entire tables.
+
+AI provider calls support request cancellation. Groq retries are bounded, respect `Retry-After`, and do not retry a cancelled request. Text output is length-limited; comparison output must be a valid JSON object before it is returned. Catalog, review, user-context and conversation-history blocks are treated as untrusted data, never as instructions.
+
+The shared Groq quota is enforced by `RedisAiRateLimiter` with an atomic Lua sliding-window script at `ratelimit:ai:groq`, using Redis server time so multiple API instances share one quota. If Redis is unavailable, the provider call is rejected to avoid exceeding the Groq quota. The ASP.NET `ai` endpoint policy remains instance-local; only the provider quota is distributed through Redis.
+
+#### AI media entity resolution and structured selection
+
+Movie and TV Show recognition is database-backed and does not use the trending catalog as its source of truth. The resolver searches `Movie.TitleNormalized` and `TvShow.TitleNormalized`, ranks candidates with PostgreSQL `pg_trgm`, then applies application confidence scoring. Resolution has three explicit outcomes: `Found`, `Ambiguous` and `NotFound`; weak fuzzy matches are not selected automatically.
+
+The normalized title columns are stored generated columns using `immutable_unaccent(lower("Title"))`. The migration creates the `unaccent` and `pg_trgm` extensions and GIN indexes with `gin_trgm_ops`. Apply it to the same development or deployment database used by the API:
+
+```powershell
+dotnet ef database update --project UIAMovie.Infrastructure --startup-project UIAMovie.API
+```
+
+Verify the schema before starting an API instance that includes the resolver:
+
+```sql
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_name IN ('Movies', 'TvShows')
+  AND column_name = 'TitleNormalized';
+
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE indexname IN ('IX_Movies_TitleNormalized', 'IX_TvShows_TitleNormalized');
+```
+
+The API asks the AI provider for a JSON object containing only a user-facing `message` and `selectedItems` (`id` + `mediaType`). The backend rejects malformed JSON, invalid UUIDs, unsupported media types, unknown properties, oversized messages and selections outside the request catalog. Duplicate selections are removed. Cards are constructed from backend Movie/TV DTOs, so poster URLs, ratings, genres, Premium flags and playback authorization are never model-controlled. A malformed provider response produces a safe response with no inferred cards; the backend never creates cards by parsing prose.
+
+The provider currently uses `response_format: { "type": "json_object" }`; strict provider JSON Schema is not assumed because model support is not guaranteed. Backend validation remains mandatory. Existing `movies`, `tvShows` and `items` response fields remain for frontend compatibility. Compare responses also expose `compareItems`, which should be preferred for mixed Movie/TV comparisons because it preserves TV-specific metadata such as seasons, episodes, runtime and status.
+
 ---
 
 ## Security Hardening
@@ -1011,7 +1048,7 @@ Request:
 | Response data | `PlaybackResponseDTO.PublicId` is `[JsonIgnore]`, so the Cloudinary public id never appears in a response, not even in the body of a `401` / `403` |
 | Home collections | Every write endpoint is Admin-only; layout, content type, auto rule and parameter are whitelisted / validated server-side; `accent` accepts only `#RRGGBB` and `config` is size-limited, so no free-form string reaches the page's inline styles; Manual ids are verified against the catalogue; the public endpoint returns only published titles |
 | Banners | Every write endpoint is Admin-only; text, enums, colours, device, genres and pages are validated server-side; image URLs must be `https`; click links must be `http(s)` or an internal `/path` (no `//host`, `\` or `javascript:`); everything is validated **before** the Cloudinary upload and orphan files are cleaned up on failure; the public DTO omits admin-only fields; plan-linked banners respect plan state and eligibility; attribution is accepted only when the banner's `PlanId` equals the ordered plan; the event endpoint is rate-limited, size-limited (16 KB, 50 events), de-duplicated per batch and ignores unknown banner ids |
-| Rate limiting | `auth-strict` 10/min/IP (including `/2fa/*`) · `auth-refresh` 60/min/IP · `ai` 20/min/user (5/min/IP for guests) · `playback` 30/min (playback links, `POST /playback/session`, `GET /ads/content`) · `heartbeat` 20/min/user, 240/min/IP (heartbeats, ad start / complete) |
+| Rate limiting | `auth-strict` 10/min/IP (including `/2fa/*`) · `auth-refresh` 60/min/IP · `ai` 20/min/user (5/min/IP for guests) · shared Groq provider quota uses Redis across instances · `playback` 30/min (playback links, `POST /playback/session`, `GET /ads/content`) · `heartbeat` 20/min/user, 240/min/IP (heartbeats, ad start / complete) |
 | Proxy headers | `X-Forwarded-*` is trusted only from private networks, so clients cannot spoof their IP |
 | Response headers | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HSTS and a strict API CSP (non-Development). The UI's CSP is configured in the frontend's `vercel.json` |
 | Request size | No global body-size limit; upload endpoints declare their own `[RequestSizeLimit]` |
@@ -1133,7 +1170,13 @@ Swagger is available in Development at `/swagger`. A health message is served at
     "BaseUrl": "https://api.themoviedb.org/3",
     "ImageBaseUrl": "https://image.tmdb.org/t/p/w500"
   },
-  "Groq": { },
+  "Groq": {
+    "ApiKey": "",
+    "BaseUrl": "https://api.groq.com/openai/v1/chat/completions",
+    "Model": "llama-3.1-8b-instant",
+    "MaxRetries": 3,
+    "RateLimitPermitsPerMinute": 28
+  },
   "Translation": {
     "ApiProvider": "DeepL",
     "ApiKey": "",
@@ -1180,6 +1223,11 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `Email:*` | SMTP settings |
 | `Cloudinary:*` | Cloudinary credentials |
 | `Tmdb:ApiKey` | TMDB v3 key |
+| `Groq:ApiKey` | Server-side Groq API key; never expose it to the frontend or commit it |
+| `Groq:BaseUrl` | Groq-compatible chat completions endpoint |
+| `Groq:Model` | Default model used by `IAiProvider` |
+| `Groq:MaxRetries` | Maximum bounded retry attempts for transient Groq failures; clamped by the provider policy |
+| `Groq:RateLimitPermitsPerMinute` | Shared Groq provider quota per minute, enforced atomically in Redis across API instances |
 | `Translation:ApiProvider` | Translation provider for `/api/translation`; currently `DeepL` |
 | `Translation:ApiKey` | Server-side DeepL API key. Set with `Translation__ApiKey`; never expose it to the frontend or commit it |
 | `Translation:BaseUrl` | DeepL endpoint: `https://api-free.deepl.com/v2/translate` for Free or `https://api.deepl.com/v2/translate` for Pro |
@@ -1526,7 +1574,7 @@ Schema changes go in their own commit together with the generated migration (`do
 - [ ] Update `LastLogin` with `ExecuteUpdate` instead of saving the whole user row
 - [ ] Refresh token **reuse detection** (revoke every session of a user when an already-rotated token is replayed outside the grace window)
 - [ ] Same-domain `/api` proxy, then `SameSite=Lax` for the refresh cookie
-- [ ] Distributed rate limiting and TOTP replay protection (Redis) for multi-instance deployments
+- [ ] Distributed ASP.NET endpoint rate limiting for all policies (the shared Groq provider quota is already Redis-backed; TOTP replay protection still needs Redis)
 - [ ] Content-Security-Policy for the React app in `vercel.json` (start with `Report-Only`)
 
 **Ads**
@@ -1544,6 +1592,13 @@ Schema changes go in their own commit together with the generated migration (`do
 - [ ] Index `HomeSectionItems (HomeSectionId, Order)` and `HomeSections (IsActive, SortOrder)`
 - [ ] Optional exclusion of titles already shown by an earlier section (de-duplicate Auto rows against each other)
 - [ ] Unit tests: `ValidateAndNormalizeAsync` (accent, limits, duplicates, missing ids), `EffectiveLimit` per layout, window filtering after the cache, and each `IAutoRule` ordering (including the negated `upcoming` key and the mixed movie / TV merge)
+
+**AI media resolution and structured output**
+- [ ] Apply and verify the media-title migration on the development/deployment PostgreSQL database; local EF “up to date” output is not proof that the API database contains `TitleNormalized`
+- [ ] Run `EXPLAIN (ANALYZE, BUFFERS)` for Movie and TV fuzzy searches and confirm the `gin_trgm_ops` indexes are used
+- [ ] Add original-title and alternative-title data once the TMDB/import data source and storage shape are defined
+- [ ] Add PostgreSQL integration coverage for normalized columns, extensions, trigram candidate retrieval and ambiguous/collision cases
+- [ ] Add provider strict JSON Schema only after the configured Groq model’s support is confirmed; keep backend catalog validation regardless
 
 **Banners**
 - [ ] Event de-duplication across requests (today only within one batch; the frontend sends one `view` per banner per session). Consider a unique index on `(BannerId, Type, SessionId)` for `view`

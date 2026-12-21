@@ -8,13 +8,13 @@ namespace UIAMovie.Application.Interfaces.IRepositories;
 
 public interface ITvShowRepository : IRepository<TvShow>
 {
-    Task<(IEnumerable<TvShow> Items, int TotalCount)> GetPagedAsync(FilterTvShowsDTO filter);
+    Task<(IEnumerable<TvShow> Items, int TotalCount)> GetPagedAsync(FilterTvShowsDTO filter, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Load TvShow kèm Cast, Director, Images, Videos, Genres, Seasons metadata.
     /// KHÔNG include Episodes — tránh cartesian explosion với show nhiều tập.
     /// </summary>
-    Task<TvShow?> GetByIdWithDetailsAsync(Guid id);
+    Task<TvShow?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Load 1 Season kèm Episodes, dùng cho GET /tvshows/{id}/seasons/{n}.

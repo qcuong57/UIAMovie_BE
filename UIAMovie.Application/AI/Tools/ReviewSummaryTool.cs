@@ -1,5 +1,6 @@
 ﻿// UIAMovie.Application/AI/Tools/ReviewSummaryTool.cs
 using UIAMovie.Application.AI.Models;
+using UIAMovie.Application.AI.Security;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IServices;
 using UIAMovie.Application.Services;
@@ -18,18 +19,21 @@ public class ReviewSummaryTool : IAiTool
         _provider = provider;
     }
 
-    public async Task<AiToolResult> ExecuteAsync(string input, IDictionary<string, object>? parameters = null)
+    public async Task<AiToolResult> ExecuteAsync(string input, IDictionary<string, object>? parameters = null, CancellationToken cancellationToken = default)
     {
-        if (parameters == null || !parameters.TryGetValue("MovieId", out var idObj) || idObj is not Guid movieId)
-            return new AiToolResult { Success = false, ErrorMessage = "MovieId không hợp lệ." };
+        if (parameters == null) return new AiToolResult { Success = false, ErrorMessage = "Thiếu thông tin tác phẩm." };
+        var hasMovie = parameters.TryGetValue("MovieId", out var movieObj) && movieObj is Guid;
+        var hasShow = parameters.TryGetValue("TvShowId", out var showObj) && showObj is Guid;
+        var movieId = hasMovie ? (Guid)movieObj! : Guid.Empty;
+        var tvShowId = hasShow ? (Guid)showObj! : Guid.Empty;
+        if (!hasMovie && !hasShow || hasMovie && hasShow)
+            return new AiToolResult { Success = false, ErrorMessage = "Id tác phẩm không hợp lệ." };
 
         var title = parameters.TryGetValue("Title", out var t) ? t?.ToString() ?? "Phim" : "Phim";
 
-        var reviews = await _reviewService.GetMovieReviewsAsync(movieId);
-        var reviewTexts = reviews
-            .Where(r => !string.IsNullOrWhiteSpace(r.ReviewText))
-            .Select(r => r.ReviewText!)
-            .ToList();
+        var reviewTexts = hasMovie
+            ? await _reviewService.GetRecentMovieReviewTextsAsync(movieId, take: 5, cancellationToken: cancellationToken)
+            : await _reviewService.GetRecentTvShowReviewTextsAsync(tvShowId, take: 5, cancellationToken: cancellationToken);
 
         if (reviewTexts.Count == 0)
         {
@@ -38,7 +42,7 @@ public class ReviewSummaryTool : IAiTool
                 Success = true,
                 ToolName = Name,
                 Data = null,
-                FormattedContext = $"Phim **{title}** hiện tại chưa có đánh giá nào từ cộng đồng."
+                FormattedContext = $"Tác phẩm **{title}** hiện tại chưa có đánh giá nào từ cộng đồng."
             };
         }
 
@@ -49,7 +53,9 @@ public class ReviewSummaryTool : IAiTool
                 new() { Role = "system", Content = MoviePrompts.ReviewSystem },
                 new() { Role = "user", Content = prompt }
             },
-            new AiProviderOptions { Temperature = 0.2, MaxTokens = 200 });
+            new AiProviderOptions { Temperature = 0.2, MaxTokens = 200 }, cancellationToken);
+
+        summary = AiOutputValidator.NormalizeText(summary, 1200);
 
         return new AiToolResult
         {

@@ -26,6 +26,7 @@ public sealed class AiController : ControllerBase
     }
 
     [HttpPost("chat")]
+    [RequestSizeLimit(64 * 1024)]
     [EnableRateLimiting("ai")] // user: 20/phút theo userId; guest: 5/phút theo IP. Muốn bắt buộc đăng nhập thì thêm [Authorize]
     public async Task<IActionResult> Chat([FromBody] AiChatRequestDto dto, CancellationToken cancellationToken)
     {
@@ -41,9 +42,13 @@ public sealed class AiController : ControllerBase
             var response = await _assistantService.ProcessChatAsync(dto, userId, cancellationToken);
             return Ok(ApiResponse.Ok(response));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AI] Chat failed: {Msg}", dto.Message);
+            _logger.LogError(ex, "[AI] Chat failed for request.");
             return StatusCode(503, ApiResponse.Fail("Dịch vụ AI tạm thời không khả dụng. Vui lòng thử lại."));
         }
     }

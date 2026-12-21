@@ -19,6 +19,8 @@ public interface IRatingReviewService
     // ── Get lists ─────────────────────────────────────────────────────────────
     Task<AllReviewsResponseDTO> GetAllReviewsAsync(int pageNumber = 1, int pageSize = 50);
     Task<IEnumerable<ReviewDTO>> GetMovieReviewsAsync(Guid movieId, int pageNumber = 1, int pageSize = 20);
+    Task<IReadOnlyList<string>> GetRecentMovieReviewTextsAsync(Guid movieId, int take = 5, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> GetRecentTvShowReviewTextsAsync(Guid tvShowId, int take = 5, CancellationToken cancellationToken = default);
     Task<IEnumerable<ReviewDTO>> GetTvShowReviewsAsync(Guid tvShowId, int pageNumber = 1, int pageSize = 20);
     Task<IEnumerable<ReviewDTO>> GetEpisodeReviewsAsync(Guid episodeId, int pageNumber = 1, int pageSize = 20);
     Task<IEnumerable<ReviewDTO>> GetUserReviewsAsync(Guid userId);
@@ -240,6 +242,34 @@ public class RatingReviewService : IRatingReviewService
                 .ToList();
             return await MapWithUsersAsync(reviews);
         });
+    }
+
+    public async Task<IReadOnlyList<string>> GetRecentMovieReviewTextsAsync(
+        Guid movieId,
+        int take = 5,
+        CancellationToken cancellationToken = default)
+    {
+        take = Math.Clamp(take, 1, 10);
+        var reviews = await _reviewRepository.FindPageAsync(
+            r => r.MovieId == movieId && r.IsPublished && r.ReviewText != null && r.ReviewText != "",
+            r => r.CreatedAt,
+            descending: true,
+            take,
+            cancellationToken);
+
+        return reviews
+            .Select(r => r.ReviewText!)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> GetRecentTvShowReviewTextsAsync(Guid tvShowId, int take = 5, CancellationToken cancellationToken = default)
+    {
+        take = Math.Clamp(take, 1, 10);
+        var reviews = await _reviewRepository.FindPageAsync(
+            r => r.TvShowId == tvShowId && r.EpisodeId == null && r.IsPublished && r.ReviewText != null && r.ReviewText != "",
+            r => r.CreatedAt, descending: true, take, cancellationToken);
+        return reviews.Select(r => r.ReviewText!).Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
     }
 
     public async Task<IEnumerable<ReviewDTO>> GetTvShowReviewsAsync(Guid tvShowId, int pageNumber = 1,

@@ -16,14 +16,14 @@ public class UserContextRetriever : IUserContextRetriever
         _movieService = movieService;
     }
 
-    public async Task<AiUserContext> GetUserContextAsync(Guid? userId)
+    public async Task<AiUserContext> GetUserContextAsync(Guid? userId, CancellationToken cancellationToken = default)
     {
         if (!userId.HasValue || userId == Guid.Empty)
             return AiUserContext.Guest;
 
         var subStatus = await _paymentService.GetSubscriptionStatusAsync(userId.Value);
-        var watchHistory = await _movieService.GetWatchHistoryAsync(userId.Value);
-        var favorites = await _movieService.GetFavoritesAsync(userId.Value);
+        var watchHistory = await _movieService.GetWatchHistoryAsync(userId.Value, limit: 10, cancellationToken: cancellationToken);
+        var favorites = await _movieService.GetFavoritesAsync(userId.Value, limit: 10, cancellationToken: cancellationToken);
 
         return AiUserContext.From(
             subStatus,

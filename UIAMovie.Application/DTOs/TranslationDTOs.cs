@@ -4,10 +4,10 @@ namespace UIAMovie.Application.DTOs;
 
 public sealed class TranslateTextRequestDTO
 {
-    public const int MaxTextLength = 2_000;
+    public const int MaxTextLength = 10_000;
 
     [Required(ErrorMessage = "Text không được để trống.")]
-    [MaxLength(MaxTextLength, ErrorMessage = "Text không được vượt quá 2.000 ký tự.")]
+    [MaxLength(MaxTextLength, ErrorMessage = "Text không được vượt quá 10.000 ký tự.")]
     public string Text { get; set; } = string.Empty;
 
     [MaxLength(16, ErrorMessage = "SourceLanguage không hợp lệ.")]

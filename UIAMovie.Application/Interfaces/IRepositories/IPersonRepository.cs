@@ -1,6 +1,7 @@
 ﻿// UIAMovie.Infrastructure/Data/Repositories/IPersonRepository.cs
 
 using UIAMovie.Application.DTOs;
+using UIAMovie.Application.DTOs.AI;
 using UIAMovie.Domain.Entities;
 
 namespace UIAMovie.Application.Interfaces.IRepositories;
@@ -44,4 +45,11 @@ public interface IPersonRepository : IRepository<Person>
     /// sắp xếp theo ngày phát hành mới nhất trước.
     /// </summary>
     Task<List<PersonMovieDTO>> GetFilmographyAsync(Guid personId);
+
+    /// <summary>Find people whose full names are mentioned in the supplied text.</summary>
+    Task<List<Person>> FindMentionedInTextAsync(string text, CancellationToken cancellationToken = default);
+
+    /// <summary>Get cast members for the selected movies and TV shows.</summary>
+    Task<List<AiActorDto>> GetActorsForMediaAsync(
+        Guid[] movieIds, Guid[] tvShowIds, CancellationToken cancellationToken = default);
 }

@@ -1,6 +1,8 @@
 ﻿// UIAMovie.Infrastructure/Data/Repositories/MovieRepository.cs
 
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+using System.Text;
 using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IRepositories;
@@ -18,7 +20,7 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
         _context = context;
     }
 
-    public async Task<Movie?> GetByIdWithDetailsAsync(Guid id)
+    public async Task<Movie?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.Movies
             .AsNoTracking()
@@ -32,7 +34,7 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
             .Include(m => m.MovieVideos)
             .Include(m => m.MovieGenres)
                 .ThenInclude(g => g.Genre)
-            .FirstOrDefaultAsync(m => m.Id == id);
+            .FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
     }
 
     public async Task<IEnumerable<Movie>> GetAllWithGenresAsync()
@@ -44,7 +46,7 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
             .ToListAsync();
     }
 
-    public async Task<(IEnumerable<Movie> Items, int TotalCount)> GetPagedAsync(FilterMoviesDTO filter)
+    public async Task<(IEnumerable<Movie> Items, int TotalCount)> GetPagedAsync(FilterMoviesDTO filter, CancellationToken cancellationToken = default)
     {
         var query = _context.Movies
             .AsNoTracking()
@@ -57,7 +59,7 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
         if (filter.Ids is { Count: > 0 })
         {
             query = query.Where(m => filter.Ids.Contains(m.Id));
-            var idItems = await query.ToListAsync();
+            var idItems = await query.ToListAsync(cancellationToken);
 
             var ordered = idItems
                 .OrderBy(m => filter.Ids.IndexOf(m.Id))
@@ -70,8 +72,11 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
         var hasSearch = !string.IsNullOrWhiteSpace(filter.Search);
         if (hasSearch)
         {
-            var searchPattern = $"%{filter.Search.Trim()}%";
-            query = query.Where(m => EF.Functions.ILike(m.Title, searchPattern));
+            var searchText = MediaTitleNormalizer.Normalize(filter.Search!);
+            var searchPattern = $"%{searchText}%";
+            query = query.Where(m => EF.Functions.ILike(m.TitleNormalized, searchPattern) ||
+                                     (m.TitleNormalized != null && EF.Functions.TrigramsAreSimilar(m.TitleNormalized, searchText) &&
+                                      EF.Functions.TrigramsSimilarity(m.TitleNormalized, searchText) >= 0.25));
         }
 
         if (filter.GenreIds is { Count: > 0 })
@@ -123,24 +128,27 @@ public class MovieRepository : Repository<Movie>, IMovieRepository
                                  : query.OrderBy(m => m.ImdbRating)
         };
 
-        var totalCount = await query.CountAsync();
+        if (hasSearch)
+            query = query.OrderByDescending(m => EF.Functions.TrigramsSimilarity(m.TitleNormalized, MediaTitleNormalizer.Normalize(filter.Search!)));
+
+        var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
             .Skip((filter.Page - 1) * filter.PageSize)
             .Take(filter.PageSize)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return (items, totalCount);
     }
 
     public async Task<IEnumerable<Movie>> SearchByTitleAsync(string query)
     {
-        var pattern = $"%{query.Trim()}%";
+        var pattern = $"%{MediaTitleNormalizer.Normalize(query)}%";
         return await _context.Movies
             .AsNoTracking()
             .Include(m => m.MovieGenres)
                 .ThenInclude(g => g.Genre)
-            .Where(m => EF.Functions.ILike(m.Title, pattern))
+            .Where(m => EF.Functions.ILike(m.TitleNormalized, pattern))
             .OrderByDescending(m => m.ImdbRating)
             .Take(50)
             .ToListAsync();

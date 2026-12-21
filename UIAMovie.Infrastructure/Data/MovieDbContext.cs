@@ -103,6 +103,8 @@ public class MovieDbContext : DbContext
         modelBuilder.Entity<Movie>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.TitleNormalized).HasMaxLength(200).HasComputedColumnSql("immutable_unaccent(lower(\"Title\"))", stored: true);
+            entity.HasIndex(e => e.TitleNormalized).HasMethod("gin").HasOperators("gin_trgm_ops");
             entity.HasIndex(e => e.TmdbId).IsUnique().HasFilter("\"TmdbId\" IS NOT NULL");
             entity.Property(e => e.ImdbRating).HasPrecision(4, 1);
 
@@ -156,6 +158,8 @@ public class MovieDbContext : DbContext
         modelBuilder.Entity<TvShow>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.TitleNormalized).HasMaxLength(120).HasComputedColumnSql("immutable_unaccent(lower(\"Title\"))", stored: true);
+            entity.HasIndex(e => e.TitleNormalized).HasMethod("gin").HasOperators("gin_trgm_ops");
             entity.HasIndex(e => e.TmdbId).IsUnique().HasFilter("\"TmdbId\" IS NOT NULL");
             entity.Property(e => e.ImdbRating).HasPrecision(4, 1);
 

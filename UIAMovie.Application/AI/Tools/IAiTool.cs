@@ -6,5 +6,5 @@ namespace UIAMovie.Application.AI.Tools;
 public interface IAiTool
 {
     string Name { get; }
-    Task<AiToolResult> ExecuteAsync(string input, IDictionary<string, object>? parameters = null);
+    Task<AiToolResult> ExecuteAsync(string input, IDictionary<string, object>? parameters = null, CancellationToken cancellationToken = default);
 }

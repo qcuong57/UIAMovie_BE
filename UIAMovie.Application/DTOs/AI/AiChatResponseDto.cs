@@ -18,8 +18,40 @@ public class AiChatResponseDto
     }
     public List<MovieDTO> Movies { get; set; } = new();
     public List<TvShowSummaryDTO> TvShows { get; set; } = new();
+    public List<AiComparableMediaDTO> CompareItems { get; set; } = new();
+    public List<AiActorDto> Actors { get; set; } = new();
     public string? CompareTable { get; set; }
     public IReadOnlyList<string> SuggestedActions { get; set; } = Array.Empty<string>();
+}
+
+public class AiActorDto
+{
+    public Guid PersonId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Character { get; set; } = string.Empty;
+    public string? ProfileUrl { get; set; }
+    public int? TmdbPersonId { get; set; }
+}
+
+public class AiComparableMediaDTO
+{
+    public Guid Id { get; set; }
+    public string MediaType { get; set; } = "movie";
+    public string Title { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public decimal? Rating { get; set; }
+    public List<string> Genres { get; set; } = new();
+    public List<string> Cast { get; set; } = new();
+    public string? Director { get; set; }
+    public DateTime? ReleaseDate { get; set; }
+    public int? Duration { get; set; }
+    public DateTime? FirstAirDate { get; set; }
+    public DateTime? LastAirDate { get; set; }
+    public int? NumberOfSeasons { get; set; }
+    public int? NumberOfEpisodes { get; set; }
+    public int? EpisodeRuntime { get; set; }
+    public string? Status { get; set; }
+    public string? PosterUrl { get; set; }
 }
 
 public class AiRecommendationItemDto

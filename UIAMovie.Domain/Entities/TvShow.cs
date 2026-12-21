@@ -5,6 +5,7 @@ public class TvShow
     public Guid Id { get; set; } = Guid.NewGuid();
     public int? TmdbId { get; set; }
     public string Title { get; set; } = string.Empty;
+    public string TitleNormalized { get; private set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string? PosterUrl { get; set; }
     public string? BackdropUrl { get; set; }

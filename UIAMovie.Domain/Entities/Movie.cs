@@ -5,6 +5,7 @@ public class Movie
     public Guid Id { get; set; } = Guid.NewGuid();
     public int? TmdbId { get; set; }
     public string Title { get; set; } = string.Empty;
+    public string TitleNormalized { get; private set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public DateTime? ReleaseDate { get; set; }
     public string? PosterUrl { get; set; }

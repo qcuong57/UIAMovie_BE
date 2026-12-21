@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IServices;
+using UIAMovie.Application.AI.Security;
 using UIAMovie.Infrastructure.AI.Resilience;
 
 namespace UIAMovie.Infrastructure.AI.Providers;
@@ -48,13 +49,13 @@ public class GroqProvider : IAiProvider
         }
 
         var model = options?.Model ?? _options.Model;
-        var maxTokens = options?.MaxTokens ?? 500;
+        var maxTokens = Math.Clamp(options?.MaxTokens ?? 500, 1, 2000);
         var temperature = options?.Temperature ?? 0.2;
         var enforceJson = options?.EnforceJsonObject ?? false;
 
         // Xử lý riêng cho các model reasoning (gpt-oss...) để không bị cạn token suy luận
         var isReasoningModel = model.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase);
-        var currentMaxTokens = isReasoningModel ? Math.Max(maxTokens, 1200) : maxTokens;
+        var currentMaxTokens = maxTokens;
 
         var payload = new
         {
@@ -76,13 +77,14 @@ public class GroqProvider : IAiProvider
                     return await _http.PostAsync(_options.BaseUrl, content, cancellationToken);
                 },
                 _options.MaxRetries,
-                _logger);
+                _logger,
+                cancellationToken);
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogError("[GroqProvider] HTTP {Code}: {Body}", response.StatusCode, body);
+                _logger.LogError("[GroqProvider] HTTP {Code}", response.StatusCode);
                 return string.Empty;
             }
 
@@ -93,7 +95,11 @@ public class GroqProvider : IAiProvider
             var messageObj = choice.GetProperty("message");
             var contentStr = messageObj.TryGetProperty("content", out var cEl) ? cEl.GetString() : null;
 
-            return contentStr ?? string.Empty;
+            return AiOutputValidator.NormalizeText(contentStr, 8000);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

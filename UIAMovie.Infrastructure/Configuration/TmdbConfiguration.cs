@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using UIAMovie.Application.DTOs;
+using UIAMovie.Application.Interfaces.IServices;
 
 namespace UIAMovie.Infrastructure.Configuration;
 
@@ -55,6 +56,7 @@ public class TmdbService : ITmdbService
     private readonly string _baseUrl;
     private readonly IConfiguration _configuration;
     private readonly ILogger<TmdbService>? _logger;
+    private readonly ITranslationService _translationService;
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -62,9 +64,10 @@ public class TmdbService : ITmdbService
     };
 
     public TmdbService(IHttpClientFactory httpClientFactory, IConfiguration configuration,
-        ILogger<TmdbService>? logger = null)
+        ITranslationService translationService, ILogger<TmdbService>? logger = null)
     {
         _logger = logger;
+        _translationService = translationService;
         _httpClient = httpClientFactory.CreateClient("tmdb"); // named client: có retry (xem TmdbRetryHandler)
         _translateClient = httpClientFactory.CreateClient("translate");
         _apiKey = configuration["TMDB:ApiKey"]!;
@@ -203,9 +206,8 @@ public class TmdbService : ITmdbService
     }
 
     /// <summary>
-    /// 1. Lấy bio tiếng Việt từ TMDB.
-    /// 2. Nếu trống → lấy bio tiếng Anh.
-    /// 3. Nếu vẫn tiếng Anh → tự động dịch sang tiếng Việt theo provider cấu hình.
+    /// Lấy person detail tiếng Việt từ TMDB, fallback sang en-US khi thiếu biography,
+    /// rồi dùng DeepL cho tên và biography chưa phải tiếng Việt.
     /// </summary>
     public async Task<TmdbPersonDetailDTO?> GetPersonDetailAsync(int tmdbPersonId)
     {
@@ -229,18 +231,50 @@ public class TmdbService : ITmdbService
 
                 if (enResult != null && !string.IsNullOrWhiteSpace(enResult.Biography))
                 {
-                    // Translation:TranslateBiographies = false → giữ tiểu sử tiếng Anh, không tốn lượt dịch
-                    var translateBio = !string.Equals(
-                        _configuration["Translation:TranslateBiographies"], "false", StringComparison.OrdinalIgnoreCase);
-                    result.Biography = translateBio
-                        ? await TranslateTextAsync(enResult.Biography)
-                        : enResult.Biography;
+                    result.Biography = enResult.Biography;
+                    if (string.IsNullOrWhiteSpace(result.Name))
+                        result.Name = enResult.Name;
                 }
             }
         }
 
+        var nameTask = string.IsNullOrWhiteSpace(result.Name) || IsVietnameseText(result.Name)
+            ? Task.FromResult(result.Name)
+            : TranslatePersonTextAsync(result.Name);
+        var biographyTask = TranslatePersonBiographyAsync(result.Biography);
+        await nameTask;
+        await biographyTask;
+        result.Name = nameTask.Result;
+        result.Biography = biographyTask.Result;
+
         result.ProfileUrl = BuildImageUrl(result.ProfilePath);
         return result;
+    }
+
+    private async Task<string> TranslatePersonTextAsync(string text)
+    {
+        try
+        {
+            var translated = await _translationService.TranslateAsync(new TranslateTextRequestDTO
+            {
+                Text = text,
+                TargetLanguage = "vi"
+            });
+            return string.IsNullOrWhiteSpace(translated.Text) ? text : translated.Text.Trim();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "DeepL không dịch được thông tin person; giữ nguyên văn bản gốc.");
+            return text;
+        }
+    }
+
+    private async Task<string?> TranslatePersonBiographyAsync(string? biography)
+    {
+        if (string.IsNullOrWhiteSpace(biography) || IsVietnameseText(biography))
+            return biography;
+
+        return await TranslatePersonTextAsync(biography);
     }
 
     public async Task<List<string>> GetPersonImagesAsync(int tmdbPersonId)

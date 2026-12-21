@@ -17,6 +17,7 @@ public class AiChatRequestDto
 
     private List<AiChatMessageDto> _history = new();
 
+    [MaxLength(MaxHistoryTurns)]
     public List<AiChatMessageDto> History
     {
         get => _history;
@@ -64,8 +65,10 @@ public class AiChatMessageDto
 
 public class AiClientContextDto
 {
+    [MaxLength(200)]
     public string? CurrentPath { get; set; }
     public Guid? CurrentMovieId { get; set; }
     public Guid? CurrentTvShowId { get; set; }
+    [MaxLength(500)]
     public string? SearchQuery { get; set; }
 }

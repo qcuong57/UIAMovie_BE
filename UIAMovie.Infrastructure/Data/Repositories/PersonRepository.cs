@@ -2,6 +2,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using UIAMovie.Application.DTOs;
+using UIAMovie.Application.DTOs.AI;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IRepositories;
 using UIAMovie.Domain.Entities;
@@ -206,5 +207,75 @@ public class PersonRepository : Repository<Person>, IPersonRepository
             .OrderByDescending(m => m.ReleaseDate)
             .ThenBy(m => m.Title)
             .ToList();
+    }
+
+    public async Task<List<Person>> FindMentionedInTextAsync(
+        string text, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new List<Person>();
+
+        var candidates = await _context.Persons
+            .AsNoTracking()
+            .Where(p => p.Name != "" && EF.Functions.ILike(text, "%" + p.Name + "%"))
+            .OrderByDescending(p => p.Name.Length)
+            .Take(50)
+            .ToListAsync(cancellationToken);
+
+        return candidates
+            .Where(p => ContainsWholeName(text, p.Name))
+            .Take(10)
+            .ToList();
+    }
+
+    public async Task<List<AiActorDto>> GetActorsForMediaAsync(
+        Guid[] movieIds, Guid[] tvShowIds, CancellationToken cancellationToken = default)
+    {
+        var movieActors = await _context.MovieCasts
+            .AsNoTracking()
+            .Where(c => movieIds.Contains(c.MovieId))
+            .OrderBy(c => c.Order)
+            .Select(c => new AiActorDto
+            {
+                PersonId = c.PersonId,
+                Name = c.Person!.Name,
+                Character = c.Character,
+                ProfileUrl = c.Person.ProfileUrl,
+                TmdbPersonId = c.Person.TmdbPersonId
+            })
+            .ToListAsync(cancellationToken);
+
+        var tvActors = await _context.TvShowCasts
+            .AsNoTracking()
+            .Where(c => tvShowIds.Contains(c.TvShowId) && c.TvShow.IsPublished)
+            .OrderBy(c => c.Order)
+            .Select(c => new AiActorDto
+            {
+                PersonId = c.PersonId,
+                Name = c.Person!.Name,
+                Character = c.Character,
+                ProfileUrl = c.Person.ProfileUrl,
+                TmdbPersonId = c.Person.TmdbPersonId
+            })
+            .ToListAsync(cancellationToken);
+
+        return movieActors.Concat(tvActors)
+            .DistinctBy(a => a.PersonId)
+            .Take(20)
+            .ToList();
+    }
+
+    private static bool ContainsWholeName(string text, string name)
+    {
+        var start = 0;
+        while ((start = text.IndexOf(name, start, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            var end = start + name.Length;
+            var leftBoundary = start == 0 || !char.IsLetterOrDigit(text[start - 1]);
+            var rightBoundary = end == text.Length || !char.IsLetterOrDigit(text[end]);
+            if (leftBoundary && rightBoundary) return true;
+            start = end;
+        }
+
+        return false;
     }
 }

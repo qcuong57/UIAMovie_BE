@@ -232,3 +232,13 @@ The frontend (React 19, Vite, TanStack Query) depends on: the `message` error sh
 - Start a new conversation when switching to an unrelated module or task.
 - Carry forward only essential findings, decisions, affected files and pending actions.
 - Never assume that starting a new conversation reduces account-level usage limits.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in the GitHub Issues for `qcuong57/UIA-Movie`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+This is a single-context repository using a root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.

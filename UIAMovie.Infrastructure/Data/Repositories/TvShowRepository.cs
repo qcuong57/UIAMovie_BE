@@ -1,6 +1,8 @@
 ﻿// UIAMovie.Infrastructure/Data/Repositories/TvShowRepository.cs
 
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+using System.Text;
 using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Interfaces.IRepositories;
@@ -23,7 +25,7 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
     /// KHÔNG include Episodes để tránh cartesian explosion với show nhiều tập (One Piece...).
     /// Episodes load riêng qua GetSeasonWithEpisodesAsync khi user click vào season.
     /// </summary>
-    public async Task<TvShow?> GetByIdWithDetailsAsync(Guid id)
+    public async Task<TvShow?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.TvShows
             .AsNoTracking()
@@ -47,7 +49,7 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
             // AsSplitQuery: tách thành nhiều SELECT riêng, tránh cartesian product
             .AsSplitQuery()
             // Filter id 1 lần duy nhất ở đây, không filter 2 lần
-            .FirstOrDefaultAsync(t => t.Id == id);
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
     }
 
     /// <summary>
@@ -70,7 +72,7 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
     /// Khi có Ids (AI recommend): trả về đúng các show được chỉ định, giữ thứ tự AI.
     /// Khi không có Ids: áp dụng filter chuẩn + ORDER BY + OFFSET/FETCH trên SQL.
     /// </summary>
-    public async Task<(IEnumerable<TvShow> Items, int TotalCount)> GetPagedAsync(FilterTvShowsDTO filter)
+    public async Task<(IEnumerable<TvShow> Items, int TotalCount)> GetPagedAsync(FilterTvShowsDTO filter, CancellationToken cancellationToken = default)
     {
         var query = _context.TvShows
             .AsNoTracking()
@@ -83,7 +85,7 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
         if (filter.Ids is { Count: > 0 })
         {
             query = query.Where(t => filter.Ids.Contains(t.Id));
-            var idItems = await query.ToListAsync();
+            var idItems = await query.ToListAsync(cancellationToken);
 
             var ordered = idItems
                 .OrderBy(t => filter.Ids.IndexOf(t.Id))
@@ -96,8 +98,11 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
         var hasSearch = !string.IsNullOrWhiteSpace(filter.Search);
         if (hasSearch)
         {
-            var searchPattern = $"%{filter.Search.Trim()}%";
-            query = query.Where(t => EF.Functions.ILike(t.Title, searchPattern));
+            var searchText = MediaTitleNormalizer.Normalize(filter.Search!);
+            var searchPattern = $"%{searchText}%";
+            query = query.Where(t => EF.Functions.ILike(t.TitleNormalized, searchPattern) ||
+                                     (t.TitleNormalized != null && EF.Functions.TrigramsAreSimilar(t.TitleNormalized, searchText) &&
+                                      EF.Functions.TrigramsSimilarity(t.TitleNormalized, searchText) >= 0.25));
         }
 
         if (filter.GenreIds is { Count: > 0 })
@@ -153,25 +158,28 @@ public class TvShowRepository : Repository<TvShow>, ITvShowRepository
                                   : query.OrderBy(t => t.ImdbRating)
         };
 
+        if (hasSearch)
+            query = query.OrderByDescending(t => EF.Functions.TrigramsSimilarity(t.TitleNormalized, MediaTitleNormalizer.Normalize(filter.Search!)));
+
         // ── Count + Paginate ─────────────────────────────────────────────────
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
             .Skip((filter.Page - 1) * filter.PageSize)
             .Take(filter.PageSize)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return (items, totalCount);
     }
 
     public async Task<IEnumerable<TvShow>> SearchByTitleAsync(string query)
     {
-        var pattern = $"%{query.Trim()}%";
+        var pattern = $"%{MediaTitleNormalizer.Normalize(query)}%";
         return await _context.TvShows
             .AsNoTracking()
             .Include(t => t.TvShowGenres)
                 .ThenInclude(g => g.Genre)
-            .Where(t => EF.Functions.ILike(t.Title, pattern))
+            .Where(t => EF.Functions.ILike(t.TitleNormalized, pattern))
             .OrderByDescending(t => t.ImdbRating)
             .Take(50)
             .ToListAsync();

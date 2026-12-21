@@ -10,7 +10,7 @@ public interface IMovieRepository : IRepository<Movie>
     /// Images, Videos, Genres + Genre name.
     /// Dùng cho GET /movies/{id}
     /// </summary>
-    Task<Movie?> GetByIdWithDetailsAsync(Guid id);
+    Task<Movie?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lấy tất cả phim kèm Genres — giữ lại cho các trường hợp cần toàn bộ catalog.
@@ -37,7 +37,7 @@ public interface IMovieRepository : IRepository<Movie>
     ///   - Paginate: Page + PageSize
     ///   - Khi Ids != null → giữ thứ tự AI (không sort)
     /// </summary>
-    Task<(IEnumerable<Movie> Items, int TotalCount)> GetPagedAsync(FilterMoviesDTO filter);
+    Task<(IEnumerable<Movie> Items, int TotalCount)> GetPagedAsync(FilterMoviesDTO filter, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Search phim theo title TRÊN DATABASE — dùng EF .Contains() → SQL LIKE.

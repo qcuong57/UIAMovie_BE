@@ -5,5 +5,5 @@ namespace UIAMovie.Application.AI.Intent;
 
 public interface IAiRouter
 {
-    Task<AiRoute> RouteAsync(string message, IEnumerable<string>? recentHistory = null);
+    Task<AiRoute> RouteAsync(string message, IEnumerable<string>? recentHistory = null, CancellationToken cancellationToken = default);
 }

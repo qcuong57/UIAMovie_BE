@@ -24,6 +24,7 @@ public sealed record AiCatalogItem
     public double? Rating { get; init; }
     public int? Year { get; init; }
     public string? Country { get; init; }
+    public string? PosterUrl { get; init; }
 
     /// <summary>Phim lẻ: thời lượng phim. Phim bộ: thời lượng mỗi tập.</summary>
     public int? RuntimeMinutes { get; init; }
@@ -88,6 +89,7 @@ public sealed record AiCatalogItem
         Rating         = Rate(m.Rating),
         Year           = m.ReleaseDate?.Year,
         Country        = m.OriginCountry,
+        PosterUrl      = m.PosterUrl,
         RuntimeMinutes = m.Duration,
         IsPremium      = m.IsPremium,
         IsUpcoming     = m.IsUpcoming,
@@ -113,6 +115,7 @@ public sealed record AiCatalogItem
         Rating      = Rate(t.Rating),
         Year        = t.FirstAirDate?.Year,
         Country     = t.OriginCountry,
+        PosterUrl   = t.PosterUrl,
         Seasons     = t.NumberOfSeasons,
         Episodes    = t.NumberOfEpisodes,
         Status      = t.Status,
@@ -130,6 +133,7 @@ public sealed record AiCatalogItem
         Rating         = Rate(t.Rating),
         Year           = t.FirstAirDate?.Year,
         Country        = t.OriginCountry,
+        PosterUrl      = t.PosterUrl,
         RuntimeMinutes = t.EpisodeRuntime,
         Seasons        = t.NumberOfSeasons,
         Episodes       = t.NumberOfEpisodes,
@@ -499,6 +503,50 @@ public sealed class AiTitleIndex
     }
 }
 
+/// <summary>
+/// Resolves titles mentioned by the model against the catalog supplied to that request.
+/// Titles outside this catalog are intentionally ignored.
+/// </summary>
+public static class AiCatalogSelection
+{
+    public static IReadOnlyList<AiCatalogItem> SelectMentioned(
+        string? response,
+        IReadOnlyList<AiCatalogItem> catalog,
+        int take = 6)
+    {
+        if (string.IsNullOrWhiteSpace(response) || catalog.Count == 0 || take <= 0)
+            return Array.Empty<AiCatalogItem>();
+
+        var text = " " + AiText.Slug(response) + " ";
+        var selected = new List<AiCatalogItem>();
+
+        foreach (var item in catalog
+                     .Where(x => !string.IsNullOrWhiteSpace(x.Title))
+                     .Select(x => (Item: x, Slug: AiText.Slug(x.Title)))
+                     .Where(x => x.Slug.Length > 0)
+                     .OrderByDescending(x => x.Slug.Length))
+        {
+            var marker = " " + item.Slug + " ";
+            var position = text.IndexOf(marker, StringComparison.Ordinal);
+            if (position < 0) continue;
+
+            if (selected.Any(x => x.Id == item.Item.Id)) continue;
+            selected.Add(item.Item);
+            text = text[..(position + 1)] + new string('#', item.Slug.Length) + text[(position + marker.Length - 1)..];
+
+            if (selected.Count >= take) break;
+        }
+
+        return selected;
+    }
+}
+
+public static class AiCompareSelection
+{
+    public static bool HasEnoughTitles(IEnumerable<AiCatalogItem> titles)
+        => titles.Select(x => x.Id).Distinct().Count() >= 2;
+}
+
 // ─── Nhận diện câu hỏi về con người ──────────────────────────────────────────
 
 /// <summary>Quyết định có nạp tiểu sử diễn viên/đạo diễn vào prompt hay không (tiết kiệm token).</summary>
@@ -506,13 +554,20 @@ public static class AiDetailFocus
 {
     private static readonly AiKeywordSet PeopleKeys = new([
         "tiểu sử", "sinh năm", "sinh ngày", "ngày sinh", "năm sinh", "nơi sinh", "sinh ra", "sinh nhật", "quê", "tuổi",
-        "là ai", "ai là", "người mỹ", "quốc tịch", "sự nghiệp", "giải thưởng",
+        "diễn viên", "dàn diễn viên", "đạo diễn", "cast", "là ai", "ai là", "người mỹ", "quốc tịch", "sự nghiệp", "giải thưởng",
         "biography", "bio", "born", "birthday", "birthplace", "who is", "who plays", "age",
     ]);
 
     private static readonly AiKeywordSet SeasonKeys = new([
         "mùa", "season", "seasons", "mấy mùa", "phần 1", "phần 2", "phần 3", "phần 4", "phần 5",
         "thành viên", "dàn cast", "kênh nào", "phát sóng", "lên sóng", "bao nhiêu tập", "mấy tập",
+    ]);
+
+    private static readonly AiKeywordSet MediaInfoKeys = new([
+        "thông tin về", "thông tin phim", "thông tin series", "giới thiệu về", "giới thiệu phim", "giới thiệu series",
+        "cho mình biết về", "cho tôi biết về", "nói về gì", "nói về điều gì", "kể về gì", "kể về điều gì",
+        "nội dung là gì", "cốt truyện là gì", "what is it about", "what's it about", "what is this series about",
+        "what is this movie about", "what is this film about", "tell me about", "information about",
     ]);
 
     /// <summary>Câu hỏi về mùa / thành viên từng mùa / lịch phát sóng của phim bộ.</summary>
@@ -526,5 +581,11 @@ public static class AiDetailFocus
     {
         var lower = AiText.Lower(message);
         return PeopleKeys.Any(lower, AiText.RemoveDiacritics(lower));
+    }
+
+    public static bool WantsMediaInfo(string? message)
+    {
+        var lower = AiText.Lower(message);
+        return MediaInfoKeys.Any(lower, AiText.RemoveDiacritics(lower));
     }
 }

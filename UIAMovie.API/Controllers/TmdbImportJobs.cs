@@ -137,7 +137,7 @@ public class TmdbImportJobs
                 return new ImportCastDTO
                 {
                     TmdbPersonId = c.Id,
-                    Name = c.Name,
+                    Name = string.IsNullOrWhiteSpace(pd?.Name) ? c.Name : pd.Name,
                     Character = c.Character,
                     Order = c.Order,
                     ProfileUrl = c.ProfileUrl,
@@ -177,7 +177,7 @@ public class TmdbImportJobs
         return new ImportDirectorDTO
         {
             TmdbPersonId = id,
-            Name = full.Director.Name,
+            Name = string.IsNullOrWhiteSpace(pd?.Name) ? full.Director.Name : pd.Name,
             ProfileUrl = full.Director.ProfileUrl,
             Biography = pd?.Biography,
             Birthday = pd?.Birthday,
@@ -211,7 +211,7 @@ public class TmdbImportJobs
             return new ImportCastDTO
             {
                 TmdbPersonId = c.Id,
-                Name = c.Name,
+                Name = string.IsNullOrWhiteSpace(detail?.Name) ? c.Name : detail.Name,
                 Character = c.Character,
                 Order = c.Order,
                 ProfileUrl = c.ProfileUrl,
@@ -230,7 +230,7 @@ public class TmdbImportJobs
             director = new ImportDirectorDTO
             {
                 TmdbPersonId = full.Director.Id,
-                Name = full.Director.Name,
+                Name = string.IsNullOrWhiteSpace(detail?.Name) ? full.Director.Name : detail.Name,
                 ProfileUrl = full.Director.ProfileUrl,
                 Biography = detail?.Biography,
                 Birthday = detail?.Birthday,

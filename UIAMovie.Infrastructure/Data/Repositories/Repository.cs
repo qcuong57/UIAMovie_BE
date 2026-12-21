@@ -26,6 +26,19 @@ public class Repository<T> : IRepository<T> where T : class
     public async Task<IEnumerable<T>> FindAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
         await _dbSet.Where(predicate).ToListAsync(ct);
 
+    public async Task<IEnumerable<T>> FindPageAsync(
+        Expression<Func<T, bool>> predicate,
+        Expression<Func<T, object>> orderBy,
+        bool descending,
+        int take,
+        CancellationToken ct = default)
+    {
+        take = Math.Clamp(take, 1, 100);
+        var query = _dbSet.Where(predicate).AsNoTracking();
+        query = descending ? query.OrderByDescending(orderBy) : query.OrderBy(orderBy);
+        return await query.Take(take).ToListAsync(ct);
+    }
+
     public async Task<T?> FindOneAsync(Expression<Func<T, bool>> predicate, CancellationToken ct = default) =>
         await _dbSet.FirstOrDefaultAsync(predicate, ct);
 

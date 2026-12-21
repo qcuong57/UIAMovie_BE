@@ -27,13 +27,29 @@ public sealed record AiQueryHints
     public bool UpcomingOnly { get; init; }
     public bool Trending { get; init; }
     public bool Newest { get; init; }
+    public bool Recommendation { get; init; }
 
     /// <summary>Đoạn text sau "giống/tương tự..." — đưa cho AiTitleIndex để tìm phim gốc.</summary>
     public string? SimilarTo { get; init; }
 
     public bool HasFilters =>
         Kind != "any" || Genres.Count > 0 || CountryCode is not null || FromYear is not null || ToYear is not null
-        || MaxRuntimeMinutes is not null || MinRating is not null || FreeOnly || UpcomingOnly || Trending || Newest;
+        || MaxRuntimeMinutes is not null || MinRating is not null || FreeOnly || UpcomingOnly || Trending || Newest || Recommendation;
+
+    /// <summary>Người dùng đã nêu một mốc năm cụ thể; không được nới lỏng sang năm khác.</summary>
+    public bool HasExplicitYear => FromYear is not null || ToYear is not null;
+
+    /// <summary>
+    /// Các câu hỏi có bộ lọc nội dung là câu hỏi duyệt danh sách, không phải tìm một tựa phim.
+    /// Vì vậy không đưa toàn bộ câu hỏi (ví dụ: "phim năm 2020") vào cột Search của database.
+    /// </summary>
+    public bool HasCatalogFilters =>
+        Genres.Count > 0 || CountryCode is not null || HasExplicitYear || MaxRuntimeMinutes is not null
+        || MinRating is not null || FreeOnly || UpcomingOnly || Trending || Newest;
+
+    /// <summary>Chỉ giới hạn loại nội dung, chưa có tiêu chí để lọc danh sách.</summary>
+    public bool HasOnlyKindFilter =>
+        Kind != "any" && !HasCatalogFilters;
 
     /// <summary>Mô tả bộ lọc bằng tiếng Việt để đưa vào prompt ([BỘ LỌC]).</summary>
     public string Describe()
@@ -184,9 +200,10 @@ public static class AiQueryParser
     // ── Cờ trạng thái ─────────────────────────────────────────────────────────
     private static readonly AiKeywordSet FreeKeys = new(["miễn phí", "free", "không cần premium", "không premium", "ko cần premium"]);
     private static readonly AiKeywordSet UpcomingKeys = new(["sắp chiếu", "sắp ra mắt", "sắp phát hành", "sắp lên sóng", "upcoming", "coming soon"]);
-    private static readonly AiKeywordSet TrendingKeys = new(["trending", "xu hướng", "đang hot", "thịnh hành", "nhiều người xem", "xem nhiều", "hot nhất"]);
+    private static readonly AiKeywordSet TrendingKeys = new(["trending", "xu hướng", "đang hot", "thịnh hành", "nhiều người xem", "xem nhiều", "hot nhất", "gì hot", "phim hot"]);
     private static readonly AiKeywordSet NewestKeys = new(["mới nhất", "phim mới", "mới ra", "mới phát hành", "mới chiếu", "latest", "newest"]);
     private static readonly AiKeywordSet HighRatingKeys = new(["điểm cao", "đánh giá cao", "rating cao", "hay nhất", "đáng xem nhất"]);
+    private static readonly AiKeywordSet RecommendationKeys = new(["gợi ý", "đề xuất", "đáng xem", "phim hay", "phim nào hay", "nên xem", "recommend"]);
 
     // ── Regex (chạy trên text đã bỏ dấu) ──────────────────────────────────────
     private static readonly Regex YearRx = new(@"\b(19\d{2}|20\d{2})\b", RegexOptions.Compiled);
@@ -235,6 +252,7 @@ public static class AiQueryParser
             UpcomingOnly      = UpcomingKeys.Any(lower, folded),
             Trending          = TrendingKeys.Any(lower, folded),
             Newest            = NewestKeys.Any(lower, folded),
+            Recommendation    = RecommendationKeys.Any(lower, folded),
             SimilarTo         = ParseSimilarTo(folded),
         };
     }
