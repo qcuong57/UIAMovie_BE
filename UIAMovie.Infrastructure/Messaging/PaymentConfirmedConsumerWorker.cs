@@ -49,7 +49,7 @@ public sealed class PaymentConfirmedConsumerWorker : BackgroundService
                         var db = scope.ServiceProvider.GetRequiredService<MovieDbContext>();
                         await db.Database.ExecuteSqlInterpolatedAsync($"""
                             INSERT INTO "EmailDeliveryJobs" ("Id", "EventId", "EventType", "Payload", "Status", "CreatedAtUtc", "Attempts")
-                            VALUES ({Guid.NewGuid()}, {id}, {Route}, {JsonSerializer.Serialize(evt.Receipt)}, "pending", {DateTime.UtcNow}, 0)
+                            VALUES ({Guid.NewGuid()}, {id}, {Route}, {JsonSerializer.Serialize(evt.Receipt)}, {"pending"}, {DateTime.UtcNow}, 0)
                             ON CONFLICT ("EventId") DO NOTHING
                             """, stoppingToken);
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
