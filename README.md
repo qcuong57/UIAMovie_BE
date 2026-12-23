@@ -1233,12 +1233,12 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `Translation:BaseUrl` | DeepL endpoint: `https://api-free.deepl.com/v2/translate` for Free or `https://api.deepl.com/v2/translate` for Pro |
 | `Translation:PreserveFormatting` | Whether DeepL should preserve source formatting; defaults to `true` |
 | `RabbitMq:Uri` | CloudAMQP AMQPS connection URI. Set as `RabbitMq__Uri` in the API host environment; never commit or log the credential-bearing URI |
-| `DataProtection:CertificatePath` | Absolute path to a mounted PFX certificate used to encrypt the Data Protection key ring stored in PostgreSQL. Required in Production; use the same certificate on every API instance |
+| `DataProtection:CertificatePath` | Absolute path to a mounted PFX certificate, or a text file containing its Base64 encoding, used to encrypt the Data Protection key ring stored in PostgreSQL. Required in Production; use the same certificate on every API instance |
 | `DataProtection:CertificatePassword` | Password for the PFX certificate. Supply via environment/user-secrets only; never commit it |
 
 For local development, store the URI with `dotnet user-secrets set "RabbitMq:Uri" "<AMQPS-URI>" --project UIAMovie.API`. Check broker connectivity at `GET /health/rabbitmq`; the response never includes the URI or credentials.
 
-In Production, mount the Data Protection PFX at the same absolute path on every API instance and configure `DataProtection__CertificatePath` and `DataProtection__CertificatePassword` through the hosting secret store. The certificate must include its private key. Losing or replacing the certificate without retaining the old certificate prevents decrypting existing Data Protection keys and queued OTP payloads.
+In Production, mount the Data Protection PFX (or a text file containing its Base64 encoding) at the same absolute path on every API instance and configure `DataProtection__CertificatePath` and `DataProtection__CertificatePassword` through the hosting secret store. The certificate must include its private key. Losing or replacing the certificate without retaining the old certificate prevents decrypting existing Data Protection keys and queued OTP payloads.
 
 The view event outbox is written in the same PostgreSQL transaction that claims a view. `OutboxPublisherWorker` publishes persistent messages to the durable topic exchange `uiamovie.events`; `ViewRecordedConsumerWorker` consumes `catalog.view-recorded.v1` from durable queue `catalog-view-recorded-v1`. Publisher confirms are enabled. Failed publishes stay in the outbox and retry with capped exponential backoff; expired leases let another API instance claim work after a worker crash. The consumer inserts an idempotent `ProcessedViewEvents` projection before ACK and dead-letters invalid payloads to `catalog-view-recorded-v1.dlq`. A crash after consumer commit and before ACK can redeliver; the unique event ID prevents duplicate projection rows.
 

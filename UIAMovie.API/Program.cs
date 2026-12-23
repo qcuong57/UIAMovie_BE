@@ -75,7 +75,24 @@ if (!string.IsNullOrWhiteSpace(protectionCertificatePath))
 {
     if (!Path.IsPathFullyQualified(protectionCertificatePath) || !File.Exists(protectionCertificatePath))
         throw new InvalidOperationException("DataProtection:CertificatePath must be an existing absolute path.");
-    var protectionCertificate = new X509Certificate2(protectionCertificatePath, protectionCertificatePassword,
+    var certificateFile = File.ReadAllBytes(protectionCertificatePath);
+    byte[] certificateBytes;
+    if (certificateFile.Length > 0 && certificateFile[0] == 0x30)
+    {
+        certificateBytes = certificateFile;
+    }
+    else
+    {
+        try
+        {
+            certificateBytes = Convert.FromBase64String(System.Text.Encoding.UTF8.GetString(certificateFile).Trim());
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidOperationException("Data Protection certificate file must contain a PFX or its Base64 text.", ex);
+        }
+    }
+    var protectionCertificate = new X509Certificate2(certificateBytes, protectionCertificatePassword,
         X509KeyStorageFlags.EphemeralKeySet);
     if (!protectionCertificate.HasPrivateKey)
         throw new InvalidOperationException("The Data Protection certificate must include its private key.");
