@@ -6,6 +6,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
         <RootNamespace>UIAMovie</RootNamespace>
+        <UserSecretsId>uiamovie-api-local</UserSecretsId>
     </PropertyGroup>
 
     <ItemGroup>

@@ -1,9 +1,10 @@
 ﻿using UIAMovie.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 
 namespace UIAMovie.Infrastructure.Data;
 
-public class MovieDbContext : DbContext
+public class MovieDbContext : DbContext, IDataProtectionKeyContext
 {
     public MovieDbContext(DbContextOptions<MovieDbContext> options)
         : base(options)
@@ -62,6 +63,10 @@ public class MovieDbContext : DbContext
     public DbSet<HomeSection> HomeSections { get; set; }
     public DbSet<HomeSectionItem> HomeSectionItems { get; set; }
     public DbSet<PlaybackTelemetryEvent> PlaybackTelemetryEvents { get; set; }
+    public DbSet<OutboxMessage> OutboxMessages { get; set; }
+    public DbSet<ProcessedViewEvent> ProcessedViewEvents { get; set; }
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
+    public DbSet<EmailDeliveryJob> EmailDeliveryJobs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -745,6 +750,33 @@ public class MovieDbContext : DbContext
             entity.HasIndex(e => new { e.OccurredAt, e.EventType });
             entity.HasIndex(e => new { e.ContentType, e.ContentId, e.OccurredAt });
             entity.HasIndex(e => e.EventKey).IsUnique().HasFilter("\"EventKey\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<OutboxMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventType).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Payload).IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(1000);
+            entity.Property(e => e.LockOwner).HasMaxLength(64);
+            entity.HasIndex(e => new { e.PublishedAtUtc, e.NextAttemptAtUtc, e.OccurredAtUtc });
+        });
+
+        modelBuilder.Entity<ProcessedViewEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ContentType).HasMaxLength(16).IsRequired();
+            entity.HasIndex(e => new { e.ContentType, e.ContentId, e.ViewDate });
+        });
+
+        modelBuilder.Entity<EmailDeliveryJob>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.EventId).IsUnique();
+            entity.Property(e => e.EventType).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Payload).IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(128);
+            entity.HasIndex(e => new { e.SentAtUtc, e.NextAttemptAtUtc, e.LockedUntilUtc, e.CreatedAtUtc });
         });
 
         modelBuilder.Entity<PaymentOrder>().HasIndex(o => o.BannerId);

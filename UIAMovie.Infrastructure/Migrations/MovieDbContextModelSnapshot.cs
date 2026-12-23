@@ -22,6 +22,25 @@ namespace UIAMovie.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FriendlyName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DataProtectionKeys");
+                });
+
             modelBuilder.Entity("UIAMovie.Domain.Entities.AdContentOverride", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1045,6 +1064,51 @@ namespace UIAMovie.Infrastructure.Migrations
                     b.ToTable("NotificationReads");
                 });
 
+            modelBuilder.Entity("UIAMovie.Domain.Entities.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("LockOwner")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("LockedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublishedAtUtc", "NextAttemptAtUtc", "OccurredAtUtc");
+
+                    b.ToTable("OutboxMessages");
+                });
+
             modelBuilder.Entity("UIAMovie.Domain.Entities.PaymentOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1243,6 +1307,52 @@ namespace UIAMovie.Infrastructure.Migrations
                     b.HasIndex("ContentType", "ContentId", "OccurredAt");
 
                     b.ToTable("PlaybackTelemetryEvents");
+                });
+
+            modelBuilder.Entity("UIAMovie.Domain.Entities.ProcessedViewEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ViewDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContentType", "ContentId", "ViewDate");
+
+                    b.ToTable("ProcessedViewEvents");
+                });
+
+            modelBuilder.Entity("UIAMovie.Domain.Entities.EmailDeliveryJob", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<Guid>("EventId").HasColumnType("uuid");
+                    b.Property<string>("EventType").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.Property<string>("Payload").IsRequired().HasColumnType("text");
+                    b.Property<string>("Status").IsRequired().HasColumnType("text");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTime?>("SentAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<int>("Attempts").HasColumnType("integer");
+                    b.Property<DateTime?>("NextAttemptAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTime?>("LockedUntilUtc").HasColumnType("timestamp with time zone");
+                    b.Property<string>("LastError").HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.HasKey("Id");
+                    b.HasIndex("EventId").IsUnique();
+                    b.HasIndex("SentAtUtc", "NextAttemptAtUtc", "LockedUntilUtc", "CreatedAtUtc");
+                    b.ToTable("EmailDeliveryJobs");
                 });
 
             modelBuilder.Entity("UIAMovie.Domain.Entities.RatingReview", b =>
@@ -1919,7 +2029,7 @@ namespace UIAMovie.Infrastructure.Migrations
                             Email = "quoccuong572003@gmail.com",
                             Is2FaEnabled = false,
                             IsActive = true,
-                            PasswordHash = "$2a$11$IMh2/5qPuq78ut4DkfP.6uV7ODuOf0fWoDGaBNhjgtRY.W.uOwkfu",
+                            PasswordHash = "$2a$11$wQVrcOarHoC5ZMDVsAKFNeiSUEHG47SaIuW1gd0jmJdhN4k46hRZ2",
                             Role = "Admin",
                             SubscriptionType = "premium",
                             UpdatedAt = new DateTime(2025, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),

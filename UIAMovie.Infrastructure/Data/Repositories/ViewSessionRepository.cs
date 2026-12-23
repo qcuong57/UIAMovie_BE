@@ -2,6 +2,8 @@
 
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Text.Json;
+using UIAMovie.Application.Events;
 using UIAMovie.Application.Interfaces.IRepositories;
 using UIAMovie.Domain.Entities;
 
@@ -71,6 +73,16 @@ public class ViewSessionRepository : IViewSessionRepository
         await _context.Movies
             .Where(m => m.Id == movieId)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.ViewCount, m => m.ViewCount + 1));
+        var now = DateTime.UtcNow;
+        var eventId = Guid.NewGuid();
+        _context.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = eventId,
+            EventType = "catalog.view-recorded.v1",
+            Payload = JsonSerializer.Serialize(new ViewRecordedEvent(eventId, "movie", movieId, sessionId, session.ViewDate, now)),
+            OccurredAtUtc = now
+        });
+        await _context.SaveChangesAsync();
         await tx.CommitAsync();
         return true;
     }
@@ -129,6 +141,16 @@ public class ViewSessionRepository : IViewSessionRepository
         await _context.TvShows
             .Where(t => t.Id == tvShowId)
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.ViewCount, t => t.ViewCount + 1));
+        var now = DateTime.UtcNow;
+        var eventId = Guid.NewGuid();
+        _context.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = eventId,
+            EventType = "catalog.view-recorded.v1",
+            Payload = JsonSerializer.Serialize(new ViewRecordedEvent(eventId, "tvshow", tvShowId, sessionId, session.ViewDate, now)),
+            OccurredAtUtc = now
+        });
+        await _context.SaveChangesAsync();
         await tx.CommitAsync();
         return true;
     }

@@ -4,10 +4,9 @@ using UIAMovie.Application.DTOs;
 namespace UIAMovie.Application.Interfaces.IServices;
 
 /// <summary>
-/// Xếp hàng gửi email biên nhận. KHÔNG chặn và KHÔNG ném lỗi gửi mail ra ngoài:
-/// việc gửi chạy nền, sau khi request/DbContext đã kết thúc.
+/// Ghi event biên nhận vào Outbox dùng chung DbContext với xác nhận payment.
 /// </summary>
 public interface IPaymentReceiptNotifier
 {
-    void Enqueue(PaymentReceiptEmailModel model);
+    Task EnqueueAsync(PaymentReceiptEmailModel model, CancellationToken cancellationToken = default);
 }

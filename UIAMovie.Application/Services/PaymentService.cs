@@ -538,14 +538,15 @@ public class PaymentService : IPaymentService
         }
 
         // Các repository dùng chung một MovieDbContext (scoped) nên MỘT lần SaveChanges lưu nguyên tử
-        // cả đơn hàng, gói và user.
+        // cả đơn hàng, gói, user và event PaymentConfirmed trong Outbox.
         _orderRepo.Update(order);
+        if (r.GatewaySuccess && upgraded != null)
+            await QueueReceiptEmailAsync(order, upgraded);
         await _orderRepo.SaveChangesAsync();
 
         if (r.GatewaySuccess && upgraded != null)
         {
             await InvalidateUserCacheAsync(order.UserId, upgraded.Email);
-            await QueueReceiptEmailAsync(order, upgraded);
         }
 
         _logger.LogInformation("{Provider} callback processed: order={OrderCode} success={Success}",
@@ -641,30 +642,22 @@ public class PaymentService : IPaymentService
             return;
         }
 
-        try
-        {
-            // Quyền lợi lấy từ gói hiện tại trong DB (kể cả gói đã tắt bán); không có thì để trống
-            var plan = await _plans.FindByPlanIdAsync(order.PlanId, onlyOnSale: false);
-            var features = plan?.GetFeatures() ?? new List<string>();
-
-            _receipts.Enqueue(new PaymentReceiptEmailModel(
-                ToEmail: up.Email!,
-                RecipientName: up.RecipientName,
-                OrderCode: order.OrderCode,
-                PlanName: order.PlanName,
-                AmountVnd: order.Amount,
-                Provider: order.Provider,
-                GatewayTransId: order.GatewayTransId,
-                PaidAtUtc: order.PaidAt ?? DateTime.UtcNow,
-                ExpiresAtUtc: up.NewExpiry,
-                DurationDays: order.DurationDays,
-                IsRenewal: up.IsRenewal,
-                Features: features.ToList()));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Không thể xếp hàng email biên nhận cho đơn {OrderCode}", order.OrderCode);
-        }
+        // Quyền lợi lấy từ gói hiện tại trong DB (kể cả gói đã tắt bán); không có thì để trống.
+        var plan = await _plans.FindByPlanIdAsync(order.PlanId, onlyOnSale: false);
+        var features = plan?.GetFeatures() ?? new List<string>();
+        await _receipts.EnqueueAsync(new PaymentReceiptEmailModel(
+            ToEmail: up.Email!,
+            RecipientName: up.RecipientName,
+            OrderCode: order.OrderCode,
+            PlanName: order.PlanName,
+            AmountVnd: order.Amount,
+            Provider: order.Provider,
+            GatewayTransId: order.GatewayTransId,
+            PaidAtUtc: order.PaidAt ?? DateTime.UtcNow,
+            ExpiresAtUtc: up.NewExpiry,
+            DurationDays: order.DurationDays,
+            IsRenewal: up.IsRenewal,
+            Features: features.ToList()));
     }
 
     /// <summary>Gói còn hạn giữ ngày kích hoạt cũ; gói đã hết hạn thì bắt đầu lại từ bây giờ.</summary>

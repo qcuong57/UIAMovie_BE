@@ -16,16 +16,16 @@ public class EmailService : IEmailService
         _configuration = configuration;
     }
 
-    public async Task SendOtpEmailAsync(string toEmail, string otp) =>
-        await SendEmailAsync(toEmail, "Mã xác thực OTP - UIAMovie", BuildOtpTemplate(otp, "xác thực"));
+    public async Task SendOtpEmailAsync(string toEmail, string otp, Guid messageId) =>
+        await SendEmailAsync(toEmail, "Mã xác thực OTP - UIAMovie", BuildOtpTemplate(otp, "xác thực"), messageId);
 
-    public async Task SendResetPasswordEmailAsync(string toEmail, string otp) =>
-        await SendEmailAsync(toEmail, "Đặt lại mật khẩu - UIAMovie", BuildOtpTemplate(otp, "đặt lại mật khẩu"));
+    public async Task SendResetPasswordEmailAsync(string toEmail, string otp, Guid messageId) =>
+        await SendEmailAsync(toEmail, "Đặt lại mật khẩu - UIAMovie", BuildOtpTemplate(otp, "đặt lại mật khẩu"), messageId);
 
-    public async Task SendRegisterOtpEmailAsync(string toEmail, string otp) =>
-        await SendEmailAsync(toEmail, "Xác nhận đăng ký tài khoản - UIAMovie", BuildRegisterOtpTemplate(otp));
+    public async Task SendRegisterOtpEmailAsync(string toEmail, string otp, Guid messageId) =>
+        await SendEmailAsync(toEmail, "Xác nhận đăng ký tài khoản - UIAMovie", BuildRegisterOtpTemplate(otp), messageId);
 
-    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody)
+    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody, Guid messageId)
     {
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(
@@ -33,6 +33,7 @@ public class EmailService : IEmailService
             _configuration["Email:SenderEmail"]));
         message.To.Add(MailboxAddress.Parse(toEmail));
         message.Subject = subject;
+        message.MessageId = $"{messageId:N}@uiamovie";
         message.Body = new TextPart("html") { Text = htmlBody };
 
         using var client = new SmtpClient();

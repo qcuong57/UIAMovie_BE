@@ -2,5 +2,5 @@
 
 public interface IEmailQueue
 {
-    void Enqueue(Func<IEmailService, Task> job);
+    Task EnqueueOtpEmailAsync(string kind, string email, string otp, CancellationToken cancellationToken = default);
 }

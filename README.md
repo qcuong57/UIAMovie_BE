@@ -1232,6 +1232,17 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `Translation:ApiKey` | Server-side DeepL API key. Set with `Translation__ApiKey`; never expose it to the frontend or commit it |
 | `Translation:BaseUrl` | DeepL endpoint: `https://api-free.deepl.com/v2/translate` for Free or `https://api.deepl.com/v2/translate` for Pro |
 | `Translation:PreserveFormatting` | Whether DeepL should preserve source formatting; defaults to `true` |
+| `RabbitMq:Uri` | CloudAMQP AMQPS connection URI. Set as `RabbitMq__Uri` in the API host environment; never commit or log the credential-bearing URI |
+| `DataProtection:CertificatePath` | Absolute path to a mounted PFX certificate used to encrypt the Data Protection key ring stored in PostgreSQL. Required in Production; use the same certificate on every API instance |
+| `DataProtection:CertificatePassword` | Password for the PFX certificate. Supply via environment/user-secrets only; never commit it |
+
+For local development, store the URI with `dotnet user-secrets set "RabbitMq:Uri" "<AMQPS-URI>" --project UIAMovie.API`. Check broker connectivity at `GET /health/rabbitmq`; the response never includes the URI or credentials.
+
+In Production, mount the Data Protection PFX at the same absolute path on every API instance and configure `DataProtection__CertificatePath` and `DataProtection__CertificatePassword` through the hosting secret store. The certificate must include its private key. Losing or replacing the certificate without retaining the old certificate prevents decrypting existing Data Protection keys and queued OTP payloads.
+
+The view event outbox is written in the same PostgreSQL transaction that claims a view. `OutboxPublisherWorker` publishes persistent messages to the durable topic exchange `uiamovie.events`; `ViewRecordedConsumerWorker` consumes `catalog.view-recorded.v1` from durable queue `catalog-view-recorded-v1`. Publisher confirms are enabled. Failed publishes stay in the outbox and retry with capped exponential backoff; expired leases let another API instance claim work after a worker crash. The consumer inserts an idempotent `ProcessedViewEvents` projection before ACK and dead-letters invalid payloads to `catalog-view-recorded-v1.dlq`. A crash after consumer commit and before ACK can redeliver; the unique event ID prevents duplicate projection rows.
+
+Successful VNPay and SePay confirmations add `payments.payment-confirmed.v1` to the PostgreSQL Outbox in the same `SaveChanges` as the order and subscription update. `PaymentConfirmedConsumerWorker` writes an idempotent `EmailDeliveryJobs` row before ACK; `PaymentReceiptDeliveryWorker` claims jobs with PostgreSQL leases and retries SMTP delivery up to five times with capped backoff. Delivery rows in `dead` status need operator review. SMTP delivery is at-least-once: a process crash after SMTP accepts the message but before the job is marked sent can cause a duplicate receipt.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OTLP collector endpoint. Required for centralized metrics/traces across multiple API instances; without it, the in-memory admin telemetry is instance-local |
 | `OTEL_SERVICE_INSTANCE_ID` | Optional stable instance identifier exported as `service.instance.id` and returned by `/api/telemetry/system` |
 | `Ads:Schedule:Mode` | `Fixed` (default) or `Random`. Admins can override it at runtime from the admin UI |

@@ -1,8 +1,11 @@
 using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -47,11 +50,41 @@ using UIAMovie.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+builder.Services.AddSingleton<RabbitMqConnectionProvider>();
+builder.Services.AddHealthChecks().AddCheck<RabbitMqHealthCheck>("rabbitmq", tags: new[] { "rabbitmq" });
+if (!string.IsNullOrWhiteSpace(builder.Configuration["RabbitMq:Uri"]))
+{
+    builder.Services.AddHostedService<OutboxPublisherWorker>();
+    builder.Services.AddHostedService<ViewRecordedConsumerWorker>();
+    builder.Services.AddHostedService<EmailOutboxConsumerWorker>();
+    builder.Services.AddHostedService<PaymentConfirmedConsumerWorker>();
+}
+
 // Không đặt MaxRequestBodySize toàn cục: các endpoint upload đã có [RequestSizeLimit] riêng.
 
 // Database
 builder.Services.AddDbContext<MovieDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("UIAMovie")
+    .PersistKeysToDbContext<MovieDbContext>();
+var protectionCertificatePath = builder.Configuration["DataProtection:CertificatePath"];
+var protectionCertificatePassword = builder.Configuration["DataProtection:CertificatePassword"];
+if (!string.IsNullOrWhiteSpace(protectionCertificatePath))
+{
+    if (!Path.IsPathFullyQualified(protectionCertificatePath) || !File.Exists(protectionCertificatePath))
+        throw new InvalidOperationException("DataProtection:CertificatePath must be an existing absolute path.");
+    var protectionCertificate = new X509Certificate2(protectionCertificatePath, protectionCertificatePassword,
+        X509KeyStorageFlags.EphemeralKeySet);
+    if (!protectionCertificate.HasPrivateKey)
+        throw new InvalidOperationException("The Data Protection certificate must include its private key.");
+    dataProtection.ProtectKeysWithCertificate(protectionCertificate);
+}
+else if (builder.Environment.IsProduction())
+{
+    throw new InvalidOperationException("DataProtection:CertificatePath is required in Production to protect the key ring.");
+}
 
 // Redis
 var redisUrl = builder.Configuration["Redis:ConnectionString"];
@@ -99,10 +132,7 @@ builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
 builder.Services.AddScoped<ITwoFactorAuthProvider, TwoFactorAuthProvider>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 
-// Email queue chạy nền (gửi OTP không làm chậm request)
-builder.Services.AddSingleton<EmailQueue>();
-builder.Services.AddSingleton<IEmailQueue>(sp => sp.GetRequiredService<EmailQueue>());
-builder.Services.AddHostedService<EmailQueueWorker>();
+builder.Services.AddScoped<IEmailQueue, EmailOutboxQueue>();
 
 // Dọn UserSession hết hạn định kỳ
 builder.Services.AddHostedService<SessionCleanupWorker>();
@@ -202,10 +232,10 @@ builder.Services.AddScoped<IAutoRule, YearRule>();
 builder.Services.AddScoped<IAutoRule, CountryRule>();
 builder.Services.AddHostedService<PaymentExpiryWorker>();
 
-// Email biên nhận thanh toán (hàng đợi nền, gửi SMTP bằng section "Email")
-builder.Services.AddSingleton<PaymentReceiptEmailNotifier>();
-builder.Services.AddSingleton<IPaymentReceiptNotifier>(sp => sp.GetRequiredService<PaymentReceiptEmailNotifier>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<PaymentReceiptEmailNotifier>());
+// Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> SMTP worker.
+builder.Services.AddScoped<IPaymentReceiptNotifier, PaymentReceiptOutboxWriter>();
+builder.Services.AddScoped<PaymentReceiptEmailSender>();
+builder.Services.AddHostedService<PaymentReceiptDeliveryWorker>();
 builder.Services.Configure<SepayOptions>(builder.Configuration.GetSection("Sepay"));
 builder.Services.AddScoped<ISepayPaymentService, SepayPaymentService>();
 builder.Services.AddSingleton<IClock, VnClock>(); // "hôm nay" theo giờ VN cho ViewDate/thống kê/trending
@@ -417,6 +447,11 @@ builder.Services.AddOpenTelemetry()
     });
 
 var app = builder.Build();
+
+app.MapHealthChecks("/health/rabbitmq", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("rabbitmq")
+});
 
 if (app.Environment.IsDevelopment())
 {

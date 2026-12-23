@@ -148,7 +148,7 @@ public class AuthService : IAuthService
         await _cacheService.SetAsync(RegisterOtpKey(emailKey), otp, RegisterOtpLifetime);
 
         // Gửi email ở nền để request trả về ngay, tránh timeout.
-        _emailQueue.Enqueue(svc => svc.SendRegisterOtpEmailAsync(emailKey, otp));
+        await _emailQueue.EnqueueOtpEmailAsync("register", emailKey, otp);
 
         return (true, "Mã xác nhận đã được gửi đến email của bạn. Vui lòng nhập OTP để hoàn tất đăng ký.");
     }
@@ -298,7 +298,7 @@ public class AuthService : IAuthService
 
         var otp = GenerateOtp();
         await _cacheService.SetAsync(ResetKey(emailKey), otp, ResetOtpLifetime);
-        _emailQueue.Enqueue(svc => svc.SendResetPasswordEmailAsync(emailKey, otp));
+        await _emailQueue.EnqueueOtpEmailAsync("reset", emailKey, otp);
 
         return true;
     }
@@ -498,7 +498,7 @@ public class AuthService : IAuthService
         var email = user.Email;
 
         await _cacheService.SetAsync(OtpKey(user.Id), otp, LoginOtpLifetime);
-        _emailQueue.Enqueue(svc => svc.SendOtpEmailAsync(email, otp));
+        await _emailQueue.EnqueueOtpEmailAsync("otp", email, otp);
     }
 
     private async Task<bool> IsLoginPendingAsync(Guid userId) =>
