@@ -1,20 +1,13 @@
 ﻿// UIAMovie.Infrastructure/Services/EmailService.cs
-using MailKit.Net.Smtp;
-using MailKit.Security;
-using Microsoft.Extensions.Configuration;
-using MimeKit;
 using UIAMovie.Application.Interfaces;
 
 namespace UIAMovie.Infrastructure.Services;
 
 public class EmailService : IEmailService
 {
-    private readonly IConfiguration _configuration;
+    private readonly IEmailTransport _transport;
 
-    public EmailService(IConfiguration configuration)
-    {
-        _configuration = configuration;
-    }
+    public EmailService(IEmailTransport transport) => _transport = transport;
 
     public async Task SendOtpEmailAsync(string toEmail, string otp, Guid messageId) =>
         await SendEmailAsync(toEmail, "Mã xác thực OTP - UIAMovie", BuildOtpTemplate(otp, "xác thực"), messageId);
@@ -27,25 +20,7 @@ public class EmailService : IEmailService
 
     private async Task SendEmailAsync(string toEmail, string subject, string htmlBody, Guid messageId)
     {
-        var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(
-            _configuration["Email:SenderName"],
-            _configuration["Email:SenderEmail"]));
-        message.To.Add(MailboxAddress.Parse(toEmail));
-        message.Subject = subject;
-        message.MessageId = $"{messageId:N}@uiamovie";
-        message.Body = new TextPart("html") { Text = htmlBody };
-
-        using var client = new SmtpClient();
-        await client.ConnectAsync(
-            _configuration["Email:SmtpHost"],
-            int.Parse(_configuration["Email:SmtpPort"]!),
-            SecureSocketOptions.StartTls);
-        await client.AuthenticateAsync(
-            _configuration["Email:Username"],
-            _configuration["Email:Password"]);
-        await client.SendAsync(message);
-        await client.DisconnectAsync(true);
+        await _transport.SendAsync(toEmail, subject, htmlBody, null, messageId);
     }
 
     private static string BuildOtpTemplate(string otp, string action) => $"""

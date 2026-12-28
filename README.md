@@ -54,7 +54,7 @@ The React frontend (Vite, deployed on Vercel) lives in a separate repository and
 - Dummy BCrypt verification when the user does not exist (no timing-based user enumeration)
 - Role-based access control (`Admin` / `User`)
 - Rate limiting per policy (see [Security Hardening](#security-hardening))
-- Background email queue with retry and bounded concurrency — requests never wait for SMTP
+- Background email queue with retry and bounded concurrency — requests never wait for Resend
 - Background worker removes expired `UserSession` rows every 6 hours
 - Admin user list filters, sorts and paginates in the database and loads only the displayed columns (no password hashes or 2FA secrets in memory)
 - Consistent error shape: validation errors, controller errors and the global exception middleware all return camelCase JSON with a `message` field
@@ -125,7 +125,7 @@ The React frontend (Vite, deployed on Vercel) lives in a separate repository and
 | Cache | Redis (Upstash) via StackExchange.Redis |
 | Authentication | JWT Bearer + BCrypt, refresh token in HttpOnly cookie |
 | Realtime | SignalR |
-| Email | MailKit / SMTP (background queue) |
+| Email | Resend API over HTTPS (background queue) |
 | Video & images | Cloudinary |
 | Metadata | TMDB REST API v3 |
 | Payments | VNPay (HMAC-SHA512 signed callbacks) and SePay (secret-header IPN) |
@@ -159,7 +159,7 @@ The React frontend (Vite, deployed on Vercel) lives in a separate repository and
 │                          (EF Core + PostgreSQL)           │
 └────────┬──────────────┬───────────────┬──────────────────┘
          │              │               │
-   Cloudinary        TMDB API   VNPay / SePay / Groq / SMTP
+   Cloudinary        TMDB API   VNPay / SePay / Groq / Resend
 ```
 
 **Layer responsibilities**
@@ -1067,7 +1067,7 @@ The provider currently uses `response_format: { "type": "json_object" }`; strict
 - [Redis](https://redis.io/) or a free [Upstash](https://upstash.com/) database (TLS)
 - [Cloudinary](https://cloudinary.com/) account
 - [TMDB API key](https://www.themoviedb.org/settings/api)
-- SMTP credentials (Gmail App Password works)
+- A Resend account with a verified sending domain and API key
 - Optional: Groq API key (AI assistant), VNPay sandbox and SePay accounts (payments)
 
 ### Steps
@@ -1157,12 +1157,9 @@ Swagger is available in Development at `/swagger`. A health message is served at
     "ConnectionString": "rediss://default:<password>@<host>:<port>"
   },
   "Email": {
-    "SmtpHost": "smtp.gmail.com",
-    "SmtpPort": "587",
     "SenderName": "UIAMovie",
-    "SenderEmail": "your-email@gmail.com",
-    "Username": "your-email@gmail.com",
-    "Password": "your-app-password"
+    "SenderEmail": "no-reply@your-verified-domain.com",
+    "ResendApiKey": "re_..."
   },
   "Cloudinary": { "CloudName": "", "ApiKey": "", "ApiSecret": "" },
   "Tmdb": {
@@ -1220,7 +1217,8 @@ Swagger is available in Development at `/swagger`. A health message is served at
 | `VNPay:TmnCode` / `VNPay:HashSecret` | Merchant code and signing secret from the VNPay portal |
 | `VNPay:BaseUrl` | Sandbox by default; switch to the production gateway URL when going live |
 | `Sepay:*` | SePay merchant credentials and the IPN secret (`X-Secret-Key`) |
-| `Email:*` | SMTP settings |
+| `Email:ResendApiKey` | Resend sending API key; configure on Render as `Email__ResendApiKey` |
+| `Email:SenderName` / `Email:SenderEmail` | Display name and sender address from a verified Resend domain |
 | `Cloudinary:*` | Cloudinary credentials |
 | `Tmdb:ApiKey` | TMDB v3 key |
 | `Groq:ApiKey` | Server-side Groq API key; never expose it to the frontend or commit it |
@@ -1242,7 +1240,7 @@ In Production, mount the Data Protection PFX (or a text file containing its Base
 
 The view event outbox is written in the same PostgreSQL transaction that claims a view. `OutboxPublisherWorker` publishes persistent messages to the durable topic exchange `uiamovie.events`; `ViewRecordedConsumerWorker` consumes `catalog.view-recorded.v1` from durable queue `catalog-view-recorded-v1`. Publisher confirms are enabled. Failed publishes stay in the outbox and retry with capped exponential backoff; expired leases let another API instance claim work after a worker crash. The consumer inserts an idempotent `ProcessedViewEvents` projection before ACK and dead-letters invalid payloads to `catalog-view-recorded-v1.dlq`. A crash after consumer commit and before ACK can redeliver; the unique event ID prevents duplicate projection rows.
 
-Successful VNPay and SePay confirmations add `payments.payment-confirmed.v1` to the PostgreSQL Outbox in the same `SaveChanges` as the order and subscription update. `PaymentConfirmedConsumerWorker` writes an idempotent `EmailDeliveryJobs` row before ACK; `PaymentReceiptDeliveryWorker` claims jobs with PostgreSQL leases and retries SMTP delivery up to five times with capped backoff. Delivery rows in `dead` status need operator review. SMTP delivery is at-least-once: a process crash after SMTP accepts the message but before the job is marked sent can cause a duplicate receipt.
+Successful VNPay and SePay confirmations add `payments.payment-confirmed.v1` to the PostgreSQL Outbox in the same `SaveChanges` as the order and subscription update. `PaymentConfirmedConsumerWorker` writes an idempotent `EmailDeliveryJobs` row before ACK; `PaymentReceiptDeliveryWorker` claims jobs with PostgreSQL leases and retries Resend API delivery up to five times with capped backoff. Delivery rows in `dead` status need operator review. Resend idempotency keys reduce duplicates during retries.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OTLP collector endpoint. Required for centralized metrics/traces across multiple API instances; without it, the in-memory admin telemetry is instance-local |
 | `OTEL_SERVICE_INSTANCE_ID` | Optional stable instance identifier exported as `service.instance.id` and returned by `/api/telemetry/system` |
 | `Ads:Schedule:Mode` | `Fixed` (default) or `Random`. Admins can override it at runtime from the admin UI |

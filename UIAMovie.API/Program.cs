@@ -148,6 +148,8 @@ builder.Services.AddSingleton<TmdbImportJobs>();
 builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
 builder.Services.AddScoped<ITwoFactorAuthProvider, TwoFactorAuthProvider>();
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddHttpClient<IEmailTransport, ResendEmailTransport>(client =>
+    client.BaseAddress = new Uri("https://api.resend.com/"));
 
 builder.Services.AddScoped<IEmailQueue, EmailOutboxQueue>();
 
@@ -249,7 +251,7 @@ builder.Services.AddScoped<IAutoRule, YearRule>();
 builder.Services.AddScoped<IAutoRule, CountryRule>();
 builder.Services.AddHostedService<PaymentExpiryWorker>();
 
-// Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> SMTP worker.
+// Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> Resend worker.
 builder.Services.AddScoped<IPaymentReceiptNotifier, PaymentReceiptOutboxWriter>();
 builder.Services.AddScoped<PaymentReceiptEmailSender>();
 builder.Services.AddHostedService<PaymentReceiptDeliveryWorker>();

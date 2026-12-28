@@ -491,7 +491,7 @@ public class AuthService : IAuthService
         return OtpSendResult.Sent;
     }
 
-    /// <summary>Lưu OTP vào cache rồi đẩy việc gửi email vào hàng đợi nền (không chờ SMTP).</summary>
+    /// <summary>Lưu OTP vào cache rồi đẩy việc gửi email vào hàng đợi nền.</summary>
     private async Task IssueOtpAsync(User user)
     {
         var otp   = GenerateOtp();
