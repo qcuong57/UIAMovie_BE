@@ -186,7 +186,8 @@ public sealed class EmailProviderTests
     public void Gmail_message_is_mime_and_base64url_encoded_with_both_body_types()
     {
         var raw = GmailMimeMessageFactory.CreateRaw("UIAMovie", "sender@gmail.com", "recipient@example.com",
-            "Receipt", "<p>HTML receipt</p>", "Plain receipt", Guid.Parse("36ed6b5c-d434-43ae-b08e-0adbc3e19736"));
+            "Receipt", "<html><head><meta charset=\"utf-8\"></head><body><p>Thanh toán thành công</p></body></html>",
+            "Thanh toán thành công", Guid.Parse("36ed6b5c-d434-43ae-b08e-0adbc3e19736"));
         var standardBase64 = raw.Replace('-', '+').Replace('_', '/');
         standardBase64 = standardBase64.PadRight((standardBase64.Length + 3) / 4 * 4, '=');
         using var stream = new MemoryStream(Convert.FromBase64String(standardBase64));
@@ -199,8 +200,9 @@ public sealed class EmailProviderTests
         Assert.That(message.To.Mailboxes.Single().Address, Is.EqualTo("recipient@example.com"));
         Assert.That(message.Subject, Is.EqualTo("Receipt"));
         Assert.That(message.MessageId, Is.EqualTo("36ed6b5cd43443aeb08e0adbc3e19736@uiamovie"));
-        Assert.That(message.GetTextBody(TextFormat.Html), Does.Contain("HTML receipt"));
-        Assert.That(message.GetTextBody(TextFormat.Plain), Does.Contain("Plain receipt"));
+        Assert.That(message.GetTextBody(TextFormat.Html), Does.Contain("Thanh toán thành công"));
+        Assert.That(message.GetTextBody(TextFormat.Plain), Does.Contain("Thanh toán thành công"));
+        Assert.That(message.BodyParts.OfType<TextPart>().All(part => part.ContentType.Charset == "utf-8"), Is.True);
     }
 
     private static EmailOptions ValidOptions(string providerName) => new()
