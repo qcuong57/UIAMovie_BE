@@ -86,16 +86,26 @@ public sealed class EmailProviderTests
         Assert.That(result.Failures, Does.Contain("Email:Providers:Gmail:RefreshToken is required."));
     }
 
-    [TestCase(HttpStatusCode.Forbidden, "rateLimitExceeded", true)]
-    [TestCase(HttpStatusCode.Forbidden, "insufficientPermissions", false)]
-    [TestCase((HttpStatusCode)429, null, true)]
+    [TestCase(HttpStatusCode.Forbidden, "rateLimitExceeded", true, "http_403_rateLimitExceeded")]
+    [TestCase(HttpStatusCode.Forbidden, "insufficientPermissions", false, "http_403_insufficientPermissions")]
+    [TestCase((HttpStatusCode)429, null, true, "http_429")]
     public void Gmail_api_error_mapping_distinguishes_transient_failures(HttpStatusCode statusCode,
-        string? reason, bool transient)
+        string? reason, bool transient, string failureCode)
     {
         var exception = GmailApiErrorClassifier.FromApiFailure(statusCode,
             reason is null ? null : [reason]);
 
         Assert.That(exception.IsTransient, Is.EqualTo(transient));
+        Assert.That(exception.FailureCode, Is.EqualTo(failureCode));
+    }
+
+    [Test]
+    public void Gmail_api_error_mapping_does_not_persist_unsafe_reason_text()
+    {
+        var exception = GmailApiErrorClassifier.FromApiFailure(HttpStatusCode.Forbidden,
+            ["recipient@example.com"]);
+
+        Assert.That(exception.FailureCode, Is.EqualTo("http_403"));
     }
 
     [Test]

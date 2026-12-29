@@ -8,8 +8,11 @@ public static class GmailApiErrorClassifier
         Exception? innerException = null)
     {
         var status = (int)statusCode;
-        var rateLimited = reasons?.Any(reason => reason is "rateLimitExceeded" or "userRateLimitExceeded") == true;
-        return new EmailProviderException("Gmail", $"http_{status}", rateLimited || status is 408 or 429 || status >= 500, innerException);
+        var reason = reasons?.FirstOrDefault(IsSafeReason);
+        var rateLimited = reason is "rateLimitExceeded" or "userRateLimitExceeded";
+        var failureCode = reason is null ? $"http_{status}" : $"http_{status}_{reason}";
+        return new EmailProviderException("Gmail", failureCode, rateLimited || status is 408 or 429 || status >= 500,
+            innerException);
     }
 
     public static EmailProviderException FromOAuthFailure(string? error, Exception? innerException = null)
@@ -18,4 +21,8 @@ public static class GmailApiErrorClassifier
         var transient = error is "temporarily_unavailable" or "server_error";
         return new EmailProviderException("Gmail", failureCode, transient, innerException);
     }
+
+    private static bool IsSafeReason(string? reason) =>
+        !string.IsNullOrWhiteSpace(reason) && reason.Length <= 64 && reason.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character == '_');
 }
