@@ -59,6 +59,7 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["RabbitMq:Uri"]))
     builder.Services.AddHostedService<ViewRecordedConsumerWorker>();
     builder.Services.AddHostedService<EmailOutboxConsumerWorker>();
     builder.Services.AddHostedService<PaymentConfirmedConsumerWorker>();
+    builder.Services.AddHostedService<SubscriptionCancelledConsumerWorker>();
 }
 
 // Không đặt MaxRequestBodySize toàn cục: các endpoint upload đã có [RequestSizeLimit] riêng.
@@ -274,6 +275,8 @@ builder.Services.AddHostedService<PaymentExpiryWorker>();
 // Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> configured email provider.
 builder.Services.AddScoped<IPaymentReceiptNotifier, PaymentReceiptOutboxWriter>();
 builder.Services.AddScoped<PaymentReceiptEmailSender>();
+builder.Services.AddScoped<ISubscriptionCancellationNotifier, SubscriptionCancellationOutboxWriter>();
+builder.Services.AddScoped<SubscriptionCancellationEmailSender>();
 builder.Services.AddHostedService<PaymentReceiptDeliveryWorker>();
 builder.Services.Configure<SepayOptions>(builder.Configuration.GetSection("Sepay"));
 builder.Services.AddScoped<ISepayPaymentService, SepayPaymentService>();

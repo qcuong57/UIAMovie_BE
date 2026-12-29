@@ -48,12 +48,30 @@ public sealed class PaymentReceiptDeliveryWorker : BackgroundService
         await tx.CommitAsync(ct);
         var job = jobs.FirstOrDefault();
         if (job is null) return false;
-        var receipt = JsonSerializer.Deserialize<PaymentReceiptEmailModel>(job.Payload)
-            ?? throw new JsonException("Invalid payment receipt job payload.");
         try
         {
-            var email = scope.ServiceProvider.GetRequiredService<PaymentReceiptEmailSender>();
-            await email.SendAsync(receipt, job.EventId, ct);
+            switch (job.EventType)
+            {
+                case "payments.payment-confirmed.v1":
+                {
+                    var receipt = JsonSerializer.Deserialize<PaymentReceiptEmailModel>(job.Payload)
+                        ?? throw new JsonException("Invalid payment receipt job payload.");
+                    var email = scope.ServiceProvider.GetRequiredService<PaymentReceiptEmailSender>();
+                    await email.SendAsync(receipt, job.EventId, ct);
+                    break;
+                }
+                case SubscriptionCancellationOutboxWriter.EventType:
+                {
+                    var cancellation = JsonSerializer.Deserialize<SubscriptionCancellationEmailModel>(job.Payload)
+                        ?? throw new JsonException("Invalid subscription cancellation job payload.");
+                    var email = scope.ServiceProvider.GetRequiredService<SubscriptionCancellationEmailSender>();
+                    await email.SendAsync(cancellation, job.EventId, ct);
+                    break;
+                }
+                default:
+                    throw new JsonException("Unsupported email delivery job type.");
+            }
+
             job.Status = "sent";
             job.SentAtUtc = DateTime.UtcNow;
             job.LockedUntilUtc = null;

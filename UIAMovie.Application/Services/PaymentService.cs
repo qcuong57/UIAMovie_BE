@@ -116,6 +116,7 @@ public class PaymentService : IPaymentService
     private readonly ISubscriptionPlanService _plans;
     private readonly ICacheService _cache;
     private readonly IPaymentReceiptNotifier _receipts;
+    private readonly ISubscriptionCancellationNotifier _subscriptionCancellationNotifier;
     private readonly IBannerService _banners;
     private readonly ILogger<PaymentService> _logger;
 
@@ -134,6 +135,7 @@ public class PaymentService : IPaymentService
         ISubscriptionPlanService plans,
         ICacheService cache,
         IPaymentReceiptNotifier receipts,
+        ISubscriptionCancellationNotifier subscriptionCancellationNotifier,
         IBannerService banners,
         ILogger<PaymentService> logger)
     {
@@ -146,6 +148,7 @@ public class PaymentService : IPaymentService
         _plans = plans;
         _cache = cache;
         _receipts = receipts;
+        _subscriptionCancellationNotifier = subscriptionCancellationNotifier;
         _banners = banners;
         _logger = logger;
     }
@@ -824,9 +827,9 @@ public class PaymentService : IPaymentService
         var subs = (await _subRepo.FindAsync(s => s.UserId == userId)).ToList();
         var now = DateTime.UtcNow;
 
-        var hasActivePremium = subs.Any(s =>
+        var activePremium = subs.FirstOrDefault(s =>
             s.SubscriptionType == SubscriptionTypes.Premium && s.ExpiredAt > now);
-        if (!hasActivePremium)
+        if (activePremium is null)
             throw new ArgumentException("Bạn không có gói Premium đang hoạt động.");
 
         foreach (var sub in subs)
@@ -834,6 +837,12 @@ public class PaymentService : IPaymentService
 
         user.SubscriptionType = SubscriptionTypes.Free;
         user.UpdatedAt = now;
+
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            await _subscriptionCancellationNotifier.EnqueueAsync(new SubscriptionCancellationEmailModel(
+                user.Email, user.Username, now));
+        }
 
         await _userRepo.SaveChangesAsync();
 

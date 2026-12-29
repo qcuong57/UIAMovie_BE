@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using MimeKit.Text;
+using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
 using UIAMovie.Application.Options;
 using UIAMovie.Infrastructure.Email;
@@ -129,6 +130,25 @@ public sealed class EmailProviderTests
     }
 
     [Test]
+    public async Task Subscription_cancellation_sender_sends_confirmation_to_the_user()
+    {
+        var transport = new StubEmailProvider(EmailProviderNames.Gmail);
+        var sender = new SubscriptionCancellationEmailSender(transport);
+        var eventId = Guid.NewGuid();
+        var model = new SubscriptionCancellationEmailModel("user@example.com", "Quốc Cường",
+            new DateTime(2026, 12, 30, 10, 0, 0, DateTimeKind.Utc));
+
+        await sender.SendAsync(model, eventId, CancellationToken.None);
+
+        Assert.That(transport.SendCount, Is.EqualTo(1));
+        Assert.That(transport.LastRecipient, Is.EqualTo("user@example.com"));
+        Assert.That(transport.LastSubject, Does.Contain("hủy gói Premium"));
+        Assert.That(transport.LastHtml, Does.Contain("Quốc Cường"));
+        Assert.That(transport.LastText, Does.Contain("Quyền truy cập Premium đã kết thúc ngay"));
+        Assert.That(transport.LastMessageId, Is.EqualTo(eventId));
+    }
+
+    [Test]
     public async Task Resend_sends_expected_payload_and_idempotency_key()
     {
         var handler = new RecordingHandler((request, body) =>
@@ -231,10 +251,20 @@ public sealed class EmailProviderTests
     {
         public string ProviderName { get; } = providerName;
         public int SendCount { get; private set; }
+        public string? LastRecipient { get; private set; }
+        public string? LastSubject { get; private set; }
+        public string? LastHtml { get; private set; }
+        public string? LastText { get; private set; }
+        public Guid? LastMessageId { get; private set; }
         public Task SendAsync(string toEmail, string subject, string htmlBody, string? textBody, Guid messageId,
             CancellationToken cancellationToken = default)
         {
             SendCount++;
+            LastRecipient = toEmail;
+            LastSubject = subject;
+            LastHtml = htmlBody;
+            LastText = textBody;
+            LastMessageId = messageId;
             return Task.CompletedTask;
         }
     }
