@@ -9,18 +9,18 @@ public class EmailService : IEmailService
 
     public EmailService(IEmailTransport transport) => _transport = transport;
 
-    public async Task SendOtpEmailAsync(string toEmail, string otp, Guid messageId) =>
-        await SendEmailAsync(toEmail, "Mã xác thực OTP - UIAMovie", BuildOtpTemplate(otp, "xác thực"), messageId);
+    public Task SendOtpEmailAsync(string toEmail, string otp, Guid messageId, CancellationToken cancellationToken = default) =>
+        SendEmailAsync(toEmail, "Mã xác thực OTP - UIAMovie", BuildOtpTemplate(otp, "xác thực"), messageId, cancellationToken);
 
-    public async Task SendResetPasswordEmailAsync(string toEmail, string otp, Guid messageId) =>
-        await SendEmailAsync(toEmail, "Đặt lại mật khẩu - UIAMovie", BuildOtpTemplate(otp, "đặt lại mật khẩu"), messageId);
+    public Task SendResetPasswordEmailAsync(string toEmail, string otp, Guid messageId, CancellationToken cancellationToken = default) =>
+        SendEmailAsync(toEmail, "Đặt lại mật khẩu - UIAMovie", BuildOtpTemplate(otp, "đặt lại mật khẩu"), messageId, cancellationToken);
 
-    public async Task SendRegisterOtpEmailAsync(string toEmail, string otp, Guid messageId) =>
-        await SendEmailAsync(toEmail, "Xác nhận đăng ký tài khoản - UIAMovie", BuildRegisterOtpTemplate(otp), messageId);
+    public Task SendRegisterOtpEmailAsync(string toEmail, string otp, Guid messageId, CancellationToken cancellationToken = default) =>
+        SendEmailAsync(toEmail, "Xác nhận đăng ký tài khoản - UIAMovie", BuildRegisterOtpTemplate(otp), messageId, cancellationToken);
 
-    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody, Guid messageId)
+    private Task SendEmailAsync(string toEmail, string subject, string htmlBody, Guid messageId, CancellationToken cancellationToken)
     {
-        await _transport.SendAsync(toEmail, subject, htmlBody, null, messageId);
+        return _transport.SendAsync(toEmail, subject, htmlBody, null, messageId, cancellationToken);
     }
 
     private static string BuildOtpTemplate(string otp, string action) => $"""

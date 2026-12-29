@@ -148,8 +148,28 @@ builder.Services.AddSingleton<TmdbImportJobs>();
 builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
 builder.Services.AddScoped<ITwoFactorAuthProvider, TwoFactorAuthProvider>();
 builder.Services.AddScoped<IEmailService, EmailService>();
-builder.Services.AddHttpClient<IEmailTransport, ResendEmailTransport>(client =>
+builder.Services.AddSingleton<IValidateOptions<EmailOptions>, EmailOptionsValidator>();
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .PostConfigure(options =>
+    {
+        var legacySenderName = builder.Configuration["Email:SenderName"];
+        var legacySenderEmail = builder.Configuration["Email:SenderEmail"];
+        var legacyResendApiKey = builder.Configuration["Email:ResendApiKey"];
+        var nestedSenderName = builder.Configuration["Email:Providers:Resend:SenderName"];
+        if (string.IsNullOrWhiteSpace(nestedSenderName) && !string.IsNullOrWhiteSpace(legacySenderName))
+            options.Providers.Resend.SenderName = legacySenderName;
+        if (string.IsNullOrWhiteSpace(options.Providers.Resend.SenderEmail))
+            options.Providers.Resend.SenderEmail = legacySenderEmail ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(options.Providers.Resend.ApiKey))
+            options.Providers.Resend.ApiKey = legacyResendApiKey ?? string.Empty;
+    })
+    .ValidateOnStart();
+builder.Services.AddHttpClient<ResendEmailTransport>(client =>
     client.BaseAddress = new Uri("https://api.resend.com/"));
+builder.Services.AddTransient<IEmailProviderTransport>(services => services.GetRequiredService<ResendEmailTransport>());
+builder.Services.AddScoped<IEmailProviderTransport, GmailApiEmailTransport>();
+builder.Services.AddScoped<IEmailTransport, EmailProviderResolver>();
 
 builder.Services.AddScoped<IEmailQueue, EmailOutboxQueue>();
 
@@ -251,7 +271,7 @@ builder.Services.AddScoped<IAutoRule, YearRule>();
 builder.Services.AddScoped<IAutoRule, CountryRule>();
 builder.Services.AddHostedService<PaymentExpiryWorker>();
 
-// Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> Resend worker.
+// Biên nhận: PaymentConfirmed Outbox -> RabbitMQ -> durable EmailDeliveryJobs -> configured email provider.
 builder.Services.AddScoped<IPaymentReceiptNotifier, PaymentReceiptOutboxWriter>();
 builder.Services.AddScoped<PaymentReceiptEmailSender>();
 builder.Services.AddHostedService<PaymentReceiptDeliveryWorker>();

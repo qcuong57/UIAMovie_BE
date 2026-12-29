@@ -63,8 +63,10 @@ public sealed class PaymentReceiptDeliveryWorker : BackgroundService
         {
             job.Attempts++;
             job.LockedUntilUtc = null;
-            job.LastError = ex.GetType().Name;
-            if (job.Attempts >= MaxAttempts) job.Status = "dead";
+            job.LastError = ex is EmailProviderException providerException
+                ? providerException.FailureCode
+                : ex.GetType().Name;
+            if (ex is EmailProviderException { IsTransient: false } || job.Attempts >= MaxAttempts) job.Status = "dead";
             else
             {
                 job.Status = "pending";

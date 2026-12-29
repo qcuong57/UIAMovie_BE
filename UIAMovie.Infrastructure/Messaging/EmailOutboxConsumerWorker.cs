@@ -71,9 +71,9 @@ public sealed class EmailOutboxConsumerWorker : BackgroundService
                         var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
                         switch (msg.Kind)
                         {
-                            case "register": await email.SendRegisterOtpEmailAsync(msg.Email, otp, msg.EventId); break;
-                            case "reset": await email.SendResetPasswordEmailAsync(msg.Email, otp, msg.EventId); break;
-                            case "otp": await email.SendOtpEmailAsync(msg.Email, otp, msg.EventId); break;
+                            case "register": await email.SendRegisterOtpEmailAsync(msg.Email, otp, msg.EventId, stoppingToken); break;
+                            case "reset": await email.SendResetPasswordEmailAsync(msg.Email, otp, msg.EventId, stoppingToken); break;
+                            case "otp": await email.SendOtpEmailAsync(msg.Email, otp, msg.EventId, stoppingToken); break;
                             default: throw new JsonException();
                         }
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
@@ -81,7 +81,7 @@ public sealed class EmailOutboxConsumerWorker : BackgroundService
                     catch (Exception ex)
                     {
                         var count = ReadRetryCount(delivery.BasicProperties.Headers);
-                        if (count >= MaxRetries)
+                        if (ex is EmailProviderException { IsTransient: false } || count >= MaxRetries)
                         {
                             var deadProps = new BasicProperties { Persistent = true, MessageId = delivery.BasicProperties.MessageId, Type = Route, ContentType = "application/json" };
                             await channel.BasicPublishAsync(DeadLetterExchange, Route, true, deadProps, delivery.Body, stoppingToken);

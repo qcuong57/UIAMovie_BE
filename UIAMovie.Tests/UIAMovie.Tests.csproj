@@ -24,6 +24,7 @@
     <ItemGroup>
         <ProjectReference Include="..\UIAMovie.Application\UIAMovie.Application.csproj" />
         <ProjectReference Include="..\UIAMovie.API\UIAMovie.API.csproj" />
+        <ProjectReference Include="..\UIAMovie.Infrastructure\UIAMovie.Infrastructure.csproj" />
     </ItemGroup>
 
 </Project>
