@@ -56,6 +56,7 @@ builder.Services.AddHealthChecks().AddCheck<RabbitMqHealthCheck>("rabbitmq", tag
 if (!string.IsNullOrWhiteSpace(builder.Configuration["RabbitMq:Uri"]))
 {
     builder.Services.AddHostedService<OutboxPublisherWorker>();
+    builder.Services.AddHostedService<OutboxCleanupWorker>();
     builder.Services.AddHostedService<ViewRecordedConsumerWorker>();
     builder.Services.AddHostedService<EmailOutboxConsumerWorker>();
     builder.Services.AddHostedService<PaymentConfirmedConsumerWorker>();
@@ -468,7 +469,7 @@ builder.Services.AddOpenTelemetry()
          .AddRuntimeInstrumentation()
          .AddProcessInstrumentation() // CPU, RAM, thread của process (package OpenTelemetry.Instrumentation.Process)
          // "Npgsql": metric database (thời gian truy vấn, số kết nối đang dùng / rảnh, lỗi)
-         .AddMeter(PlayerMetrics.MeterName, AppMetrics.MeterName, "Npgsql")
+         .AddMeter(PlayerMetrics.MeterName, AppMetrics.MeterName, MessagingMetrics.MeterName, "Npgsql")
          // Bucket riêng để p95 của startup/stall có ý nghĩa
          .AddView("player.startup", new ExplicitBucketHistogramConfiguration
              { Boundaries = new double[] { 250, 500, 1000, 2000, 3000, 5000, 8000, 15000, 30000 } })

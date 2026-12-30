@@ -12,9 +12,12 @@ namespace UIAMovie.Infrastructure.Messaging;
 
 public sealed class PaymentConfirmedConsumerWorker : BackgroundService
 {
+    private const string DeadLetterExchange = "uiamovie.events.dlx";
     private const string Exchange = "uiamovie.events";
     private const string Route = "payments.payment-confirmed.v1";
     private const string Queue = "payments-payment-confirmed-v1";
+    private const int MaxRetries = 3;
+    private static readonly int[] RetryDelaysMilliseconds = [5000, 15000, 45000];
     private readonly IServiceScopeFactory _scopes;
     private readonly RabbitMqConnectionProvider _connections;
     private readonly ILogger<PaymentConfirmedConsumerWorker> _logger;
@@ -30,8 +33,21 @@ public sealed class PaymentConfirmedConsumerWorker : BackgroundService
             try
             {
                 var connection = await _connections.GetConnectionAsync(stoppingToken);
-                await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+                await using var channel = await connection.CreateChannelAsync(
+                    new CreateChannelOptions(publisherConfirmationsEnabled: true,
+                        publisherConfirmationTrackingEnabled: true, consumerDispatchConcurrency: 1), stoppingToken);
                 await channel.ExchangeDeclareAsync(Exchange, ExchangeType.Topic, durable: true, cancellationToken: stoppingToken);
+                await channel.ExchangeDeclareAsync(DeadLetterExchange, ExchangeType.Topic, durable: true, cancellationToken: stoppingToken);
+                await channel.QueueDeclareAsync($"{Queue}.dlq", durable: true, exclusive: false, autoDelete: false, cancellationToken: stoppingToken);
+                await channel.QueueBindAsync($"{Queue}.dlq", DeadLetterExchange, Route, cancellationToken: stoppingToken);
+                for (var retry = 1; retry <= MaxRetries; retry++)
+                    await channel.QueueDeclareAsync($"{Queue}.retry.{retry}", durable: true, exclusive: false, autoDelete: false,
+                        arguments: new Dictionary<string, object?>
+                        {
+                            ["x-message-ttl"] = RetryDelaysMilliseconds[retry - 1],
+                            ["x-dead-letter-exchange"] = Exchange,
+                            ["x-dead-letter-routing-key"] = Route
+                        }, cancellationToken: stoppingToken);
                 await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: stoppingToken);
                 await channel.QueueBindAsync(Queue, Exchange, Route, cancellationToken: stoppingToken);
                 await channel.BasicQosAsync(0, 8, false, stoppingToken);
@@ -40,7 +56,8 @@ public sealed class PaymentConfirmedConsumerWorker : BackgroundService
                 {
                     try
                     {
-                        var id = Guid.Parse(delivery.BasicProperties.MessageId);
+                        if (!Guid.TryParse(delivery.BasicProperties.MessageId, out var id))
+                            throw new JsonException("Payment event has an invalid message id.");
                         var evt = JsonSerializer.Deserialize<PaymentReceiptOutboxWriter.PaymentConfirmedEvent>(delivery.Body.Span)
                             ?? throw new JsonException();
                         if (delivery.BasicProperties.Type != Route || evt.EventId != id || string.IsNullOrWhiteSpace(evt.Receipt.ToEmail))
@@ -53,11 +70,45 @@ public sealed class PaymentConfirmedConsumerWorker : BackgroundService
                             ON CONFLICT ("EventId") DO NOTHING
                             """, stoppingToken);
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
+                        MessagingMetrics.Consumer("processed", Route);
+                    }
+                    catch (Exception ex) when (ex is JsonException or FormatException or ArgumentNullException)
+                    {
+                        await DeadLetterAsync(channel, delivery, stoppingToken);
+                        MessagingMetrics.Consumer("dead_lettered", Route);
+                        _logger.LogWarning(ex, "Invalid payment event moved to DLQ; message {MessageId}", delivery.BasicProperties.MessageId);
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Payment confirmation event failed; requeueing message {MessageId}", delivery.BasicProperties.MessageId);
-                        await channel.BasicNackAsync(delivery.DeliveryTag, false, true, stoppingToken);
+                        var retry = ReadRetryCount(delivery.BasicProperties.Headers);
+                        if (retry >= MaxRetries)
+                        {
+                            await DeadLetterAsync(channel, delivery, stoppingToken);
+                            MessagingMetrics.Consumer("dead_lettered", Route);
+                            _logger.LogError(ex, "Payment event exhausted retries and moved to DLQ; message {MessageId}", delivery.BasicProperties.MessageId);
+                            return;
+                        }
+                        try
+                        {
+                            var properties = new BasicProperties
+                            {
+                                Persistent = true, MessageId = delivery.BasicProperties.MessageId, Type = Route,
+                                ContentType = "application/json",
+                                Headers = delivery.BasicProperties.Headers is null
+                                    ? new Dictionary<string, object?>()
+                                    : new Dictionary<string, object?>(delivery.BasicProperties.Headers)
+                            };
+                            properties.Headers["x-retry-count"] = retry + 1;
+                            await channel.BasicPublishAsync(string.Empty, $"{Queue}.retry.{retry + 1}", true,
+                                properties, delivery.Body, stoppingToken);
+                            await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
+                            MessagingMetrics.Consumer("retry_scheduled", Route);
+                        }
+                        catch (Exception publishException)
+                        {
+                            _logger.LogError(publishException, "Could not schedule payment retry; requeueing message {MessageId}", delivery.BasicProperties.MessageId);
+                            await channel.BasicNackAsync(delivery.DeliveryTag, false, true, stoppingToken);
+                        }
                     }
                 };
                 await channel.BasicConsumeAsync(Queue, false, consumer, stoppingToken);
@@ -67,5 +118,22 @@ public sealed class PaymentConfirmedConsumerWorker : BackgroundService
             catch (Exception ex)
             { _logger.LogError(ex, "Payment confirmation consumer stopped; reconnecting"); await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
         }
+    }
+
+    private static int ReadRetryCount(IDictionary<string, object?>? headers) =>
+        headers is not null && headers.TryGetValue("x-retry-count", out var value)
+            ? value switch { byte count => count, sbyte count => count, short count => count, int count => count,
+                long count when count is >= 0 and <= int.MaxValue => (int)count, _ => MaxRetries }
+            : 0;
+
+    private static async Task DeadLetterAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken ct)
+    {
+        var properties = new BasicProperties
+        {
+            Persistent = true, MessageId = delivery.BasicProperties.MessageId, Type = Route,
+            ContentType = delivery.BasicProperties.ContentType ?? "application/json"
+        };
+        await channel.BasicPublishAsync(DeadLetterExchange, Route, true, properties, delivery.Body, ct);
+        await channel.BasicAckAsync(delivery.DeliveryTag, false, ct);
     }
 }

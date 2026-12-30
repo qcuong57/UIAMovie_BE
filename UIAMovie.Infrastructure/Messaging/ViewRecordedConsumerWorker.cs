@@ -89,7 +89,8 @@ public sealed class ViewRecordedConsumerWorker : BackgroundService
         {
             try
             {
-                var messageId = Guid.Parse(delivery.BasicProperties.MessageId);
+                if (!Guid.TryParse(delivery.BasicProperties.MessageId, out var messageId))
+                    throw new JsonException("View event has an invalid message id.");
                 var viewEvent = JsonSerializer.Deserialize<ViewRecordedEvent>(delivery.Body.Span, JsonOptions);
                 if (delivery.BasicProperties.Type != EventType || viewEvent is null || viewEvent.EventId != messageId ||
                     viewEvent.ContentId == Guid.Empty || viewEvent.ContentType is not ("movie" or "tvshow") ||
@@ -109,12 +110,14 @@ public sealed class ViewRecordedConsumerWorker : BackgroundService
                     """, stoppingToken);
 
                 await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, stoppingToken);
+                MessagingMetrics.Consumer("processed", EventType);
                 _logger.LogInformation("Processed view event {EventId}; inserted={Inserted}", viewEvent.EventId, inserted == 1);
             }
             catch (Exception ex) when (ex is JsonException or FormatException or ArgumentNullException)
             {
                 _logger.LogWarning(ex, "Invalid view event payload; dead-lettering message {MessageId}", delivery.BasicProperties.MessageId);
                 await DeadLetterAsync(channel, delivery, stoppingToken);
+                MessagingMetrics.Consumer("dead_lettered", EventType);
             }
             catch (Exception ex)
             {
@@ -123,6 +126,7 @@ public sealed class ViewRecordedConsumerWorker : BackgroundService
                 {
                     _logger.LogError(ex, "View event processing exhausted retries; dead-lettering message {MessageId}", delivery.BasicProperties.MessageId);
                     await DeadLetterAsync(channel, delivery, stoppingToken);
+                    MessagingMetrics.Consumer("dead_lettered", EventType);
                     return;
                 }
 
@@ -134,6 +138,7 @@ public sealed class ViewRecordedConsumerWorker : BackgroundService
                     await channel.BasicPublishAsync(string.Empty, GetRetryQueueName(retryCount + 1), mandatory: true,
                         properties, delivery.Body, cancellationToken: stoppingToken);
                     await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, stoppingToken);
+                    MessagingMetrics.Consumer("retry_scheduled", EventType);
                     _logger.LogWarning(ex, "View event scheduled for retry {Retry}/{MaxRetries}; message {MessageId}",
                         retryCount + 1, MaxRetries, delivery.BasicProperties.MessageId);
                 }
