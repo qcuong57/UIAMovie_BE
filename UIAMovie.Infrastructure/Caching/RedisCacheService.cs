@@ -186,6 +186,72 @@ return v";
         }
     }
 
+    // Compare serialized cache value and delete it in one Redis operation.
+    private const string CompareAndDeleteScript = @"
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0";
+
+    private const string CompareDeleteAndSetScript = @"
+local current = redis.call('GET', KEYS[1])
+local expected = ARGV[1]
+if not current or #current ~= #expected then
+    return 0
+end
+local difference = 0
+for i = 1, #expected do
+    difference = difference + math.abs(string.byte(current, i) - string.byte(expected, i))
+end
+if difference ~= 0 then return 0 end
+redis.call('DEL', KEYS[1])
+redis.call('PSETEX', KEYS[2], ARGV[3], ARGV[2])
+return 1";
+
+    public async Task<bool> TryConsumeValueAsync(string key, string expectedValue)
+    {
+        try
+        {
+            var db = TryGetDb();
+            if (db == null) return false;
+            var result = await db.ScriptEvaluateAsync(
+                CompareAndDeleteScript,
+                new RedisKey[] { key },
+                new RedisValue[] { JsonConvert.SerializeObject(expectedValue) });
+            return (long)result == 1;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Redis] TryConsumeValueAsync '{Key}' thất bại", key);
+            return false;
+        }
+    }
+
+    public async Task<bool> TryConsumeAndSetAsync(
+        string key, string expectedValue, string targetKey, string targetValue, TimeSpan expiry)
+    {
+        try
+        {
+            var db = TryGetDb();
+            if (db == null || expiry <= TimeSpan.Zero) return false;
+            var result = await db.ScriptEvaluateAsync(
+                CompareDeleteAndSetScript,
+                new RedisKey[] { key, targetKey },
+                new RedisValue[]
+                {
+                    JsonConvert.SerializeObject(expectedValue),
+                    JsonConvert.SerializeObject(targetValue),
+                    Math.Max(1L, (long)expiry.TotalMilliseconds)
+                });
+            return (long)result == 1;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Redis] TryConsumeAndSetAsync '{Key}' thất bại", key);
+            return false;
+        }
+    }
+
     // ── Exists ───────────────────────────────────────────────────────────────
 
     public async Task<bool> ExistsAsync(string key)

@@ -3,6 +3,20 @@ using UIAMovie.Application.DTOs;
 
 namespace UIAMovie.Application.Validators;
 
+public class VerifyResetPasswordOtpValidator : AbstractValidator<VerifyResetPasswordOtpDTO>
+{
+    public VerifyResetPasswordOtpValidator()
+    {
+        RuleFor(x => x.Email)
+            .NotEmpty().WithMessage("Email không được để trống")
+            .EmailAddress().WithMessage("Email không hợp lệ");
+
+        RuleFor(x => x.Code)
+            .NotEmpty().WithMessage("Mã OTP không được để trống")
+            .Matches("^[0-9]{6}$").WithMessage("Mã OTP phải gồm 6 chữ số");
+    }
+}
+
 public class ResetPasswordValidator : AbstractValidator<ResetPasswordDTO>
 {
     public ResetPasswordValidator()
@@ -11,9 +25,9 @@ public class ResetPasswordValidator : AbstractValidator<ResetPasswordDTO>
             .NotEmpty().WithMessage("Email không được để trống")
             .EmailAddress().WithMessage("Email không hợp lệ");
 
-        RuleFor(x => x.Code)
-            .NotEmpty().WithMessage("Mã OTP không được để trống")
-            .Length(6).WithMessage("Mã OTP phải gồm 6 chữ số");
+        RuleFor(x => x.ResetToken)
+            .NotEmpty().WithMessage("Token đặt lại mật khẩu không được để trống")
+            .Matches("^[A-Za-z0-9_-]{43}$").WithMessage("Token đặt lại mật khẩu không hợp lệ");
 
         RuleFor(x => x.NewPassword)
             .NotEmpty().WithMessage("Mật khẩu mới không được để trống")

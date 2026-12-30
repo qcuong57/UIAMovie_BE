@@ -186,6 +186,38 @@ public class AuthController : ControllerBase
         });
     }
 
+    [HttpPost("verify-reset-otp")]
+    [EnableRateLimiting("auth-strict")]
+    public async Task<IActionResult> VerifyResetPasswordOtp([FromBody] VerifyResetPasswordOtpDTO dto)
+    {
+        if (!ModelState.IsValid) return InvalidModel();
+
+        var (result, resetToken) = await _authService.VerifyResetPasswordOtpAsync(dto.Email, dto.Code);
+        if (result == ResetOtpVerificationResult.Verified)
+        {
+            return Ok(new ApiResponseDTO<object>
+            {
+                Data = new { resetToken, expiresInSeconds = 300 },
+                Message = "Xác thực OTP thành công"
+            });
+        }
+
+        if (result == ResetOtpVerificationResult.TooManyAttempts)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new ApiErrorResponseDTO
+            {
+                Message = "Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.",
+                StatusCode = StatusCodes.Status429TooManyRequests
+            });
+        }
+
+        return BadRequest(new ApiErrorResponseDTO
+        {
+            Message = "Mã OTP không đúng hoặc đã hết hạn",
+            StatusCode = StatusCodes.Status400BadRequest
+        });
+    }
+
     [HttpPost("reset-password")]
     [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDTO dto)
@@ -195,12 +227,12 @@ public class AuthController : ControllerBase
         if (dto.NewPassword != dto.ConfirmPassword)
             return BadRequest(new ApiErrorResponseDTO { Message = "Mật khẩu xác nhận không khớp", StatusCode = 400 });
 
-        // Kiểm tra mật khẩu mới TRƯỚC khi đụng tới OTP, để mật khẩu yếu không làm mất OTP / báo sai lý do.
+        // Kiểm tra mật khẩu mới trước khi tiêu thụ reset token.
         if (PasswordPolicy.Validate(dto.NewPassword) is { } policyError)
             return BadRequest(new ApiErrorResponseDTO { Message = policyError, StatusCode = 400 });
 
         var success = await _authService.ResetPasswordAsync(
-            dto.Email, dto.Code, dto.NewPassword);
+            dto.Email, dto.ResetToken, dto.NewPassword);
 
         if (success)
         {
@@ -210,7 +242,7 @@ public class AuthController : ControllerBase
 
         return BadRequest(new ApiErrorResponseDTO
         {
-            Message    = "Mã OTP không đúng hoặc đã hết hạn",
+            Message    = "Token đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng",
             StatusCode = 400
         });
     }

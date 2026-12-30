@@ -36,4 +36,6 @@ public interface ICacheService
     
     Task<long> IncrementAsync(string key, TimeSpan window);
     Task<bool> TryRemoveAsync(string key);
+    Task<bool> TryConsumeValueAsync(string key, string expectedValue);
+    Task<bool> TryConsumeAndSetAsync(string key, string expectedValue, string targetKey, string targetValue, TimeSpan expiry);
 }

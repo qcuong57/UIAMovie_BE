@@ -38,8 +38,16 @@ public interface IAuthService
     /// <summary>Thu hồi đúng phiên ứng với refresh token (chỉ thiết bị hiện tại).</summary>
     Task LogoutAsync(string? refreshToken);
     Task<bool> ForgotPasswordAsync(string email);
-    Task<bool> ResetPasswordAsync(string email, string code, string newPassword);
+    Task<(ResetOtpVerificationResult Result, string? ResetToken)> VerifyResetPasswordOtpAsync(string email, string code);
+    Task<bool> ResetPasswordAsync(string email, string resetToken, string newPassword);
     Task<LoginResponseDTO?> RefreshTokenAsync(string refreshToken);
+}
+
+public enum ResetOtpVerificationResult
+{
+    Verified,
+    Invalid,
+    TooManyAttempts
 }
 
 public class AuthService : IAuthService
@@ -48,6 +56,7 @@ public class AuthService : IAuthService
 
     private const string OtpPrefix             = "otp:";
     private const string ResetPrefix           = "reset:";
+    private const string ResetTokenPrefix      = "reset-token:";
     private const string RegisterOtpPrefix     = "register:otp:";
     private const string RegisterPendingPrefix = "register:pending:";
     private const string RefreshGracePrefix    = "refresh:grace:";
@@ -70,6 +79,7 @@ public class AuthService : IAuthService
     private static readonly TimeSpan RegisterOtpLifetime  = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan LoginOtpLifetime     = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ResetOtpLifetime     = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ResetTokenLifetime   = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OtpAttemptWindow     = TimeSpan.FromMinutes(15);
 
     // Từ lúc đúng mật khẩu đến lúc nhập xong OTP đăng nhập (kể cả thời gian bấm "gửi lại").
@@ -303,20 +313,41 @@ public class AuthService : IAuthService
         return true;
     }
 
-    public async Task<bool> ResetPasswordAsync(string email, string code, string newPassword)
+    public async Task<(ResetOtpVerificationResult Result, string? ResetToken)> VerifyResetPasswordOtpAsync(
+        string email, string code)
     {
-        // Validate mật khẩu mới trước khi tiêu thụ OTP: mật khẩu yếu không được làm mất OTP.
+        var emailKey = NormalizeEmail(email);
+        var attemptKey = AttemptKey("reset", emailKey);
+        if (!await RegisterOtpAttemptAsync(attemptKey))
+            return (ResetOtpVerificationResult.TooManyAttempts, null);
+
+        if (await FindUserByEmailAsync(emailKey) == null)
+            return (ResetOtpVerificationResult.Invalid, null);
+
+        var resetToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var tokenKey = ResetTokenKey(HashToken(resetToken));
+        var consumed = await _cacheService.TryConsumeAndSetAsync(
+            ResetKey(emailKey), code, tokenKey, emailKey, ResetTokenLifetime);
+        if (!consumed)
+            return (ResetOtpVerificationResult.Invalid, null);
+
+        await _cacheService.RemoveAsync(attemptKey);
+        return (ResetOtpVerificationResult.Verified, resetToken);
+    }
+
+    public async Task<bool> ResetPasswordAsync(string email, string resetToken, string newPassword)
+    {
+        // Validate mật khẩu mới trước khi tiêu thụ reset token.
         if (PasswordPolicy.Validate(newPassword) != null)
             return false;
 
         var emailKey = NormalizeEmail(email);
-
-        var check = await CheckOtpAsync(AttemptKey("reset", emailKey), ResetKey(emailKey), code);
-        if (check != OtpCheck.Ok)
-            return false;
-
         var user = await FindUserByEmailAsync(emailKey);
         if (user == null) return false;
+
+        if (!await _cacheService.TryConsumeValueAsync(ResetTokenKey(HashToken(resetToken)), emailKey))
+            return false;
 
         user.PasswordHash = HashPassword(newPassword);
         user.UpdatedAt    = DateTime.UtcNow;
@@ -514,6 +545,7 @@ public class AuthService : IAuthService
 
     private static string OtpKey(Guid userId)             => $"{OtpPrefix}{userId}";
     private static string ResetKey(string emailKey)       => $"{ResetPrefix}{emailKey}";
+    private static string ResetTokenKey(string tokenHash) => $"{ResetTokenPrefix}{tokenHash}";
     private static string RegisterOtpKey(string emailKey) => $"{RegisterOtpPrefix}{emailKey}";
     private static string RegisterPendingKey(string emailKey) => $"{RegisterPendingPrefix}{emailKey}";
     private static string LoginPendingKey(Guid userId)    => $"{LoginPendingPrefix}{userId}";

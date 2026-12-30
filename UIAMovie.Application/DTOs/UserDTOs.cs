@@ -60,14 +60,26 @@ public class ForgotPasswordDTO
     public string Email { get; set; }
 }
 
-public class ResetPasswordDTO
+public class VerifyResetPasswordOtpDTO
 {
     [Required(ErrorMessage = "Email không được để trống")]
     [EmailAddress(ErrorMessage = "Email không hợp lệ")]
     public string Email { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Mã OTP không được để trống")]
+    [RegularExpression("^[0-9]{6}$", ErrorMessage = "Mã OTP phải gồm 6 chữ số")]
     public string Code { get; set; } = string.Empty;
+}
+
+public class ResetPasswordDTO
+{
+    [Required(ErrorMessage = "Email không được để trống")]
+    [EmailAddress(ErrorMessage = "Email không hợp lệ")]
+    public string Email { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Token đặt lại mật khẩu không được để trống")]
+    [RegularExpression("^[A-Za-z0-9_-]{43}$", ErrorMessage = "Token đặt lại mật khẩu không hợp lệ")]
+    public string ResetToken { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Mật khẩu mới không được để trống")]
     public string NewPassword { get; set; } = string.Empty;
