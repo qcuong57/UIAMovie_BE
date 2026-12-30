@@ -9,9 +9,8 @@ public class RegisterDTO
     [MaxLength(254, ErrorMessage = "Email quá dài")]
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Tên người dùng không được để trống")]
-    [StringLength(50, MinimumLength = 3, ErrorMessage = "Tên người dùng phải từ 3 đến 50 ký tự")]
-    [RegularExpression("^[a-zA-Z0-9_]+$", ErrorMessage = "Tên người dùng chỉ được chứa chữ, số, dấu gạch dưới")]
+    [Required(ErrorMessage = "Tên hiển thị không được để trống")]
+    [StringLength(50, MinimumLength = 1, ErrorMessage = "Tên hiển thị phải từ 1 đến 50 ký tự")]
     public string Username { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Mật khẩu không được để trống")]
@@ -108,6 +107,7 @@ public class UserDTO
 
 public class UpdateUserDTO
 {
+    [StringLength(50, MinimumLength = 1, ErrorMessage = "Tên hiển thị phải từ 1 đến 50 ký tự")]
     public string? Username { get; set; }
     public string? AvatarUrl { get; set; }
     public string? SubscriptionType { get; set; }

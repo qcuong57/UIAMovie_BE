@@ -130,17 +130,13 @@ public class AuthService : IAuthService
             return (false, policyError);
 
         var name = username?.Trim() ?? string.Empty;
-        if (name.Length is < 3 or > 50)
-            return (false, "Tên người dùng phải từ 3 đến 50 ký tự");
+        if (name.Length is < 1 or > 50)
+            return (false, "Tên hiển thị phải từ 1 đến 50 ký tự");
 
         var emailKey = NormalizeEmail(email);
 
         if (await FindUserByEmailAsync(emailKey) != null)
             return (false, "Email đã được đăng ký");
-
-        // Username có unique index: kiểm tra sớm để không bắt user nhập OTP rồi mới gặp lỗi 500.
-        if (await UsernameTakenAsync(name))
-            return (false, "Tên người dùng đã được sử dụng");
 
         var pendingKey = RegisterPendingKey(emailKey);
         if (await _cacheService.ExistsAsync(pendingKey))
@@ -179,13 +175,6 @@ public class AuthService : IAuthService
         {
             await CleanupRegisterCacheAsync(emailKey);
             return (false, "Email đã được đăng ký bởi người khác.");
-        }
-
-        // Kiểm tra lại lúc tạo: tên có thể bị người khác chiếm trong lúc chờ nhập OTP.
-        if (await UsernameTakenAsync(pending.Username))
-        {
-            await CleanupRegisterCacheAsync(emailKey);
-            return (false, "Tên người dùng đã được người khác sử dụng. Vui lòng đăng ký lại với tên khác.");
         }
 
         await _userRepository.AddAsync(new User
@@ -562,12 +551,6 @@ public class AuthService : IAuthService
     {
         var emailKey = NormalizeEmail(email);
         return await _userRepository.FindOneAsync(u => u.Email.ToLower() == emailKey);
-    }
-
-    private async Task<bool> UsernameTakenAsync(string username)
-    {
-        var lowered = username.ToLowerInvariant();
-        return await _userRepository.FindOneAsync(u => u.Username.ToLower() == lowered) != null;
     }
 
     private async Task InvalidateUserCacheAsync(User user) =>

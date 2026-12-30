@@ -13,9 +13,8 @@ public class RegisterValidator : AbstractValidator<RegisterDTO>
             .MaximumLength(255).WithMessage("Email tối đa 255 ký tự");
 
         RuleFor(x => x.Username)
-            .NotEmpty().WithMessage("Username không được để trống")
-            .Length(3, 50).WithMessage("Username phải từ 3-50 ký tự")
-            .Matches(@"^[a-zA-Z0-9_]+$").WithMessage("Username chỉ được chứa chữ, số, dấu gạch dưới");
+            .NotEmpty().WithMessage("Tên hiển thị không được để trống")
+            .MaximumLength(50).WithMessage("Tên hiển thị tối đa 50 ký tự");
 
         RuleFor(x => x.Password)
             .NotEmpty().WithMessage("Mật khẩu không được để trống")

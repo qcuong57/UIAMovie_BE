@@ -1,6 +1,5 @@
 ﻿// UIAMovie.Application/Services/UserService.cs
 
-using System.Text.RegularExpressions;
 using UIAMovie.Application.Caching;
 using UIAMovie.Application.DTOs;
 using UIAMovie.Application.Interfaces;
@@ -23,9 +22,6 @@ public class UserService : IUserService
     // User.SubscriptionType = "premium" thì /user/me báo Premium nhưng SubscriptionChecker coi là Free.
     private static readonly HashSet<string> AllowedSubscriptionTypes =
         new(StringComparer.OrdinalIgnoreCase) { "free", "standard" };
-
-    // Cùng luật với RegisterDTO.Username và FE (utils/validators.js).
-    private static readonly Regex UsernamePattern = new("^[a-zA-Z0-9_]+$", RegexOptions.Compiled);
 
     private readonly IRepository<User> _userRepository;
     private readonly IUserRepository _userQueries;
@@ -100,17 +96,8 @@ public class UserService : IUserService
         if (dto.Username != null)
         {
             var username = dto.Username.Trim();
-            if (username.Length is < 3 or > 50)
-                return (false, "Tên người dùng phải từ 3 đến 50 ký tự");
-
-            if (!UsernamePattern.IsMatch(username))
-                return (false, "Tên người dùng chỉ được chứa chữ, số, dấu gạch dưới");
-
-            // Username có unique index: báo lỗi rõ ràng thay vì để DB ném lỗi (500).
-            var lowered = username.ToLower();
-            var taken = await _userRepository.FindOneAsync(u => u.Id != id && u.Username.ToLower() == lowered);
-            if (taken != null)
-                return (false, "Tên người dùng đã được sử dụng");
+            if (username.Length is < 1 or > 50)
+                return (false, "Tên hiển thị phải từ 1 đến 50 ký tự");
 
             user.Username = username;
         }
